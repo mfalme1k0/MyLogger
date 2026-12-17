@@ -1,8 +1,12 @@
 package com.mfalme1k0.logger.api;
 
+import com.mfalme1k0.logger.core.level.LogLevel;
+
 public interface Logger {
 
     String name();
+
+    boolean isEnabled(LogLevel level);
 
     void trace(String message);
 

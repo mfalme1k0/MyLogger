@@ -72,4 +72,7 @@ public final class SynchronousLogPipeline {
             }
         }
     }
+    public boolean isEnabled(LogLevel level) {
+        return threshold.allows(level);
+    }
 }

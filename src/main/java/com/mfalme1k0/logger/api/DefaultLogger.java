@@ -28,6 +28,11 @@ public final class DefaultLogger implements Logger {
     }
 
     @Override
+    public boolean isEnabled(LogLevel level) {
+        return pipeline.isEnabled(level);
+    }
+
+    @Override
     public void trace(String message) {
         log(LogLevel.TRACE, message, null);
     }
@@ -78,6 +83,10 @@ public final class DefaultLogger implements Logger {
     }
 
     private void log(LogLevel level, String message, Throwable throwable) {
+        if (!pipeline.isEnabled(level)) {
+            return;
+        }
+
         LogEvent event = new LogEvent(
                 Instant.now(),
                 level,
