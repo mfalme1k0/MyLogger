@@ -3,13 +3,15 @@
 A lightweight, extensible Java logging library built around immutable log
 events, a small public API, and pluggable output handlers.
 
-The project separates logging API usage, event processing, formatting and
-output destinations. It is being developed as a reusable Java library.
+The library separates logging API usage, event processing, formatting and
+output destinations. It supports synchronous logging to multiple handlers,
+including runtime registration and removal of handlers.
 
 > **Development status:** Early development. The synchronous logging
-> foundation is implemented. Asynchronous dispatch, configuration assembly
-> and coordinated lifecycle management remain under development.
-> Not yet recommended for production use.
+> foundation, public API, logger factory, built-in console and file handlers,
+> and runtime handler registration are implemented. Asynchronous dispatch
+> and coordinated lifecycle management remain planned. Not yet recommended
+> for production use.
 
 ## Project goals
 
@@ -18,6 +20,7 @@ output destinations. It is being developed as a reusable Java library.
 - Separate event creation, filtering, formatting and output.
 - Support multiple output destinations through pluggable handlers.
 - Provide built-in console and file handlers.
+- Allow applications to register and remove handlers at runtime.
 - Support custom handlers and formatters.
 - Introduce asynchronous logging with bounded queueing.
 - Keep optional persistence integrations separate from the core.
@@ -44,33 +47,33 @@ output destinations. It is being developed as a reusable Java library.
 | `FileLogHandler` | Implemented |
 | Public `Logger` API | Implemented |
 | `DefaultLogger` | Implemented |
+| `LoggerFactory` | Implemented |
+| `LoggerContext` | Implemented |
 | `SynchronousLogPipeline` | Implemented |
+| Runtime handler registration and removal | Implemented |
 | Asynchronous dispatcher | Planned |
 | Coordinated lifecycle management | Planned |
-| Configuration and logger assembly | Planned |
+| Database persistence handler | Not implemented |
 
-## Architecture
+## Basic usage
 
-The current synchronous event path is:
+Create a formatter, configure the handlers, and obtain a logger through
+`LoggerFactory`:
 
-```text
-Application
-    |
-    v
-DefaultLogger
-    |
-    | Creates LogEvent
-    v
-SynchronousLogPipeline
-    |
-    | Applies severity threshold
-    v
-Configured LogHandlers
-    |
-    +--------------------+
-    |                    |
-    v                    v
-ConsoleLogHandler   FileLogHandler
-    |                    |
-    v                    v
-Console output       File output
+```java
+LogFormatter formatter = new DefaultLogFormatter();
+
+LogHandler consoleHandler =
+        new ConsoleLogHandler(formatter, System.out);
+
+LogHandler fileHandler =
+        new FileLogHandler(Path.of("logs/application.log"), formatter);
+
+Logger logger = LoggerFactory.create(
+        "application",
+        LogLevel.INFO,
+        List.of(consoleHandler, fileHandler)
+);
+
+logger.info("Application started");
+logger.error("An operation failed", exception);

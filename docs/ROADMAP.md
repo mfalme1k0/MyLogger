@@ -91,7 +91,8 @@ Concrete handler lifecycle behaviour is covered separately.
 - Dispatch accepted events to multiple handlers.
 - Preserve configured handler order.
 - Reject null configuration and events.
-- Use an immutable snapshot of handlers.
+- Support concurrent publication and handler-registry mutation.
+- Use stable handler snapshots during publication.
 - Define fail-fast handler failure behaviour.
 
 ## Stage 9 — Default logger
@@ -105,25 +106,35 @@ Concrete handler lifecycle behaviour is covered separately.
 - Delegate event delivery to the synchronous pipeline.
 - Test all severity methods and Throwable overloads.
 
-## Stage 10 — Configuration and assembly
+## Stage 10 — Logger assembly and runtime handler management
 
-**Status: Next**
+**Status: Complete**
 
-- Define a straightforward way to construct configured loggers.
-- Assemble formatters, handlers and pipelines.
-- Configure thresholds.
-- Validate invalid configurations.
-- Avoid unnecessary builders or abstractions until their value is clear.
+- Implement `LoggerFactory.create()` for constructing a logger.
+- Implement `LoggerFactory.createContext()` for constructing a
+  runtime-manageable logging context.
+- Implement `LoggerContext.logger()`.
+- Support runtime handler registration.
+- Support runtime handler removal.
+- Reject duplicate registration of the same handler instance.
+- Use identity-based removal.
+- Define behaviour for absent handlers and null arguments.
+- Test concurrent registration and publication.
+- Document snapshot semantics and handler ownership.
 
 ## Stage 11 — Lifecycle management
 
 **Status: Planned**
 
-- Define ownership of configured handlers.
-- Define flush guarantees.
+- Define explicit ownership of configured handlers.
+- Define context-level flush guarantees.
 - Define coordinated shutdown.
 - Close owned resources.
+- Define behaviour for logging and registration after shutdown.
 - Test repeated shutdown and publication after closure.
+
+This stage is separate from runtime handler registration. The current
+context does not automatically close handlers.
 
 ## Stage 12 — Asynchronous dispatcher
 
@@ -137,7 +148,8 @@ Concrete handler lifecycle behaviour is covered separately.
 - Test concurrency without timing-dependent sleeps.
 
 The intended starting point is a bounded queue with a single worker.
-This remains a design direction until implementation and tests validate it.
+This remains a design direction until implementation and tests validate
+it.
 
 ## Stage 13 — Integration and reliability
 
@@ -158,8 +170,9 @@ These are not commitments for the initial implementation:
 - Structured JSON formatting.
 - SQLite persistence adapter.
 - Additional external destinations.
-- Runtime reconfiguration.
+- Runtime configuration of thresholds and formatters.
 - JMH performance benchmarks.
 
 New features should be justified by actual requirements rather than
 introduced pre-emptively.
+EOF

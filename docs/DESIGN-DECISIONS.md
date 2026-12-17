@@ -153,4 +153,63 @@ while the file handler owns its writer. Resource ownership therefore
 belongs with the concrete handler and its caller.
 
 Coordinated lifecycle management remains future work.
-EOF
+
+## 15. Runtime handler management through LoggerContext
+
+**Decision:** Introduce `LoggerContext` as the public handle for runtime
+handler registration and removal.
+
+**Rationale:** Applications may need to enable a destination only after
+a dependent resource has initialized. For example, console and file
+logging can start immediately, while a database handler is registered
+after database initialization succeeds.
+
+The existing `Logger` contract remains focused on logging calls.
+`LoggerContext` exposes that logger and provides handler-management
+operations.
+
+`LoggerFactory.create()` continues to return a `Logger`.
+`LoggerFactory.createContext()` provides the additional runtime
+management capability.
+
+The context does not currently coordinate handler shutdown or resource
+ownership.
+
+## 16. Copy-on-write handler registry
+
+**Decision:** Use `CopyOnWriteArrayList` for the pipeline's handler
+registry and synchronize handler mutations.
+
+**Rationale:** Handler registration and removal are expected to be
+infrequent compared with log publication. Copy-on-write storage allows
+publication to iterate over a stable snapshot while handlers are added
+or removed.
+
+Synchronized mutation operations make duplicate detection and
+registration atomic with respect to other mutations.
+
+Duplicate detection and removal use object identity rather than
+`equals()`. This ensures that removing one handler instance does not
+accidentally remove a different instance that compares equal.
+
+A handler removed after a publication has obtained its iteration
+snapshot may still receive that in-progress event. Later publications
+use the updated registry.
+
+The registry's thread-safety does not guarantee thread-safety of
+handler implementations. Concurrent logging calls may invoke the same
+handler concurrently.
+
+## 17. Handler ownership and runtime removal
+
+**Decision:** Registering or removing a handler does not transfer or
+terminate ownership of its resources.
+
+**Rationale:** The application constructs and supplies handlers.
+Automatically closing a handler during removal could invalidate a
+resource still used elsewhere by the application.
+
+The caller remains responsible for flushing and closing handlers when
+appropriate.
+
+Coordinated lifecycle management is a separate future concern.
