@@ -1,30 +1,26 @@
 # MyLogger
 
-A modular, extensible Java logging library designed around a small core,
-pluggable output handlers and configurable event formatting.
+A lightweight, extensible Java logging library built around immutable log
+events, a small public API, and pluggable output handlers.
 
-The project aims to provide a reusable logging foundation for Java
-applications without coupling the core logging API to particular output
-destinations or persistence technologies.
+The project separates logging API usage, event processing, formatting and
+output destinations. It is being developed as a reusable Java library.
 
-> **Development status:** Early development. Core event and extension
-> contracts are being established. The library is not yet ready for
-> production use.
+> **Development status:** Early development. The synchronous logging
+> foundation is implemented. Asynchronous dispatch, configuration assembly
+> and coordinated lifecycle management remain under development.
+> Not yet recommended for production use.
 
 ## Project goals
 
 - Provide a simple logging API for Java applications.
-- Support standard severity levels: TRACE, DEBUG, INFO, WARN and ERROR.
-- Separate log event creation, filtering, formatting and output.
+- Support TRACE, DEBUG, INFO, WARN and ERROR severity levels.
+- Separate event creation, filtering, formatting and output.
 - Support multiple output destinations through pluggable handlers.
 - Provide built-in console and file handlers.
-- Support asynchronous logging with controlled queueing and lifecycle
-  management.
-- Allow custom handlers and formatters.
-- Keep optional persistence integrations separate from the core library.
-
-These are project goals, not a claim that all features are currently
-implemented.
+- Support custom handlers and formatters.
+- Introduce asynchronous logging with bounded queueing.
+- Keep optional persistence integrations separate from the core.
 
 ## Technology
 
@@ -37,47 +33,44 @@ implemented.
 
 ## Current implementation
 
-The following components currently exist:
-
 | Component | Status |
 |---|---|
 | `LogLevel` | Implemented |
 | `LogEvent` | Implemented |
-| `LogHandler` SPI | Initial contract implemented |
-| `LogFormatter` SPI | Initial contract implemented |
-| Public logger API | Not implemented |
-| Logging pipeline | Not implemented |
-| Console handler | Not implemented |
-| File handler | Not implemented |
-| Built-in formatter | Not implemented |
-| Asynchronous dispatcher | Not implemented |
-| Configuration and lifecycle management | Not implemented |
-
-See [ROADMAP.md](docs/ROADMAP.md) for implementation progress.
+| `LogHandler` SPI | Implemented |
+| `LogFormatter` SPI | Implemented |
+| `DefaultLogFormatter` | Implemented |
+| `ConsoleLogHandler` | Implemented |
+| `FileLogHandler` | Implemented |
+| Public `Logger` API | Implemented |
+| `DefaultLogger` | Implemented |
+| `SynchronousLogPipeline` | Implemented |
+| Asynchronous dispatcher | Planned |
+| Coordinated lifecycle management | Planned |
+| Configuration and logger assembly | Planned |
 
 ## Architecture
 
-The library is organized around a separation of concerns:
+The current synchronous event path is:
 
-- **API:** the interface application developers will use to produce log
-  events.
-- **Core:** event models, severity levels, filtering and pipeline
-  orchestration.
-- **SPI:** extension contracts for handlers and formatters.
-- **Handlers:** built-in output destinations such as console and files.
-- **Internal infrastructure:** asynchronous dispatch, delivery and
-  lifecycle management.
-
-See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for further detail.
-
-## Build and test
-
-Requirements:
-
-- JDK 21 or newer.
-- Apache Maven 3.9 or a compatible Maven installation.
-
-Compile and run the test suite:
-
-```bash
-mvn clean test
+```text
+Application
+    |
+    v
+DefaultLogger
+    |
+    | Creates LogEvent
+    v
+SynchronousLogPipeline
+    |
+    | Applies severity threshold
+    v
+Configured LogHandlers
+    |
+    +--------------------+
+    |                    |
+    v                    v
+ConsoleLogHandler   FileLogHandler
+    |                    |
+    v                    v
+Console output       File output

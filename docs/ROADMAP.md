@@ -1,11 +1,11 @@
 # Roadmap
 
-This roadmap separates completed foundations from planned functionality.
-A stage is complete only when its implementation and tests are committed.
+This roadmap distinguishes implemented functionality from planned work.
+A stage is complete when its implementation and tests have been committed.
 
 ## Stage 0 — Project foundation
 
-Status: Complete
+**Status: Complete**
 
 - Maven project initialized.
 - Java 21 compilation target configured.
@@ -14,7 +14,7 @@ Status: Complete
 
 ## Stage 1 — Severity model
 
-Status: Complete
+**Status: Complete**
 
 - Implement `LogLevel`.
 - Define TRACE, DEBUG, INFO, WARN, ERROR and OFF.
@@ -24,7 +24,7 @@ Status: Complete
 
 ## Stage 2 — Event model
 
-Status: Complete
+**Status: Complete**
 
 - Implement immutable `LogEvent` record.
 - Define timestamp, level, logger name, message, throwable and thread name.
@@ -34,117 +34,132 @@ Status: Complete
 
 ## Stage 3 — Handler SPI
 
-Status: Initial contract implemented
+**Status: Complete**
 
 - Define `LogHandler`.
 - Define event publication.
 - Define default flush and close operations.
+- Test the handler contract.
 
-Still required:
+Concrete handler lifecycle behaviour is covered separately.
 
-- Specify and test concrete handler lifecycle behaviour.
-- Test publication and failure behaviour in actual handlers.
-- Define thread-safety expectations for implementations.
+## Stage 4 — Formatter SPI and default formatter
 
-## Stage 4 — Formatter SPI
-
-Status: Initial contract implemented
+**Status: Complete**
 
 - Define `LogFormatter`.
-- Establish the formatting extension boundary.
-
-Still required:
-
-- Implement a built-in default formatter.
-- Test deterministic output.
-- Test exception rendering.
-- Define and test null handling and thread-safety expectations.
+- Implement `DefaultLogFormatter`.
+- Format event metadata.
+- Append Throwable stack traces.
+- Test formatting behaviour.
 
 ## Stage 5 — Console handler
 
-Status: Planned
+**Status: Complete**
 
 - Implement console output.
-- Define output stream ownership.
-- Define flushing behaviour.
-- Test output and lifecycle behaviour.
+- Support injected output streams.
+- Define stream ownership.
+- Test output, flushing and closure behaviour.
 
 ## Stage 6 — File handler
 
-Status: Planned
+**Status: Complete**
 
 - Implement file output.
-- Define append and file creation behaviour.
-- Define buffering and flushing.
-- Test resource closure and I/O failures.
+- Support append and file creation.
+- Create missing parent directories.
+- Use UTF-8 output.
+- Test publication, flushing, closure and invalid lifecycle operations.
+- Introduce `LogFileException` for I/O failures.
 
 ## Stage 7 — Public logger API
 
-Status: Planned
+**Status: Complete**
 
-- Define the consumer-facing logger interface.
-- Define logger acquisition.
+- Define the consumer-facing `Logger` interface.
 - Support severity-specific logging methods.
 - Support optional exceptions.
-- Avoid exposing internal pipeline machinery.
+- Keep handler and pipeline details out of the interface.
 
 ## Stage 8 — Synchronous pipeline
 
-Status: Planned
+**Status: Complete**
 
-- Connect event creation, threshold filtering and handlers.
-- Define multi-handler delivery.
-- Isolate individual handler failures.
-- Test ordering and delivery behaviour.
+- Implement `SynchronousLogPipeline`.
+- Apply configured severity thresholds.
+- Dispatch accepted events to multiple handlers.
+- Preserve configured handler order.
+- Reject null configuration and events.
+- Use an immutable snapshot of handlers.
+- Define fail-fast handler failure behaviour.
 
-## Stage 9 — Asynchronous dispatcher
+## Stage 9 — Default logger
 
-Status: Planned
+**Status: Complete**
+
+- Implement `DefaultLogger`.
+- Capture event timestamps.
+- Capture calling thread names.
+- Construct `LogEvent` instances.
+- Delegate event delivery to the synchronous pipeline.
+- Test all severity methods and Throwable overloads.
+
+## Stage 10 — Configuration and assembly
+
+**Status: Next**
+
+- Define a straightforward way to construct configured loggers.
+- Assemble formatters, handlers and pipelines.
+- Configure thresholds.
+- Validate invalid configurations.
+- Avoid unnecessary builders or abstractions until their value is clear.
+
+## Stage 11 — Lifecycle management
+
+**Status: Planned**
+
+- Define ownership of configured handlers.
+- Define flush guarantees.
+- Define coordinated shutdown.
+- Close owned resources.
+- Test repeated shutdown and publication after closure.
+
+## Stage 12 — Asynchronous dispatcher
+
+**Status: Planned**
 
 - Introduce bounded queueing.
 - Define queue saturation and backpressure.
 - Preserve ordering according to the selected worker model.
-- Isolate delivery failures.
+- Define asynchronous handler failure behaviour.
+- Define flush and shutdown guarantees.
 - Test concurrency without timing-dependent sleeps.
 
-## Stage 10 — Lifecycle management
+The intended starting point is a bounded queue with a single worker.
+This remains a design direction until implementation and tests validate it.
 
-Status: Planned
+## Stage 13 — Integration and reliability
 
-- Define flush guarantees.
-- Define graceful shutdown.
-- Close handlers and release resources.
-- Test repeated shutdown and publishing after closure.
-
-## Stage 11 — Configuration and assembly
-
-Status: Planned
-
-- Define logger configuration.
-- Configure thresholds, handlers and formatters.
-- Assemble the logging pipeline.
-- Validate invalid or conflicting configurations.
-
-## Stage 12 — Integration and reliability
-
-Status: Planned
+**Status: Planned**
 
 - End-to-end tests.
 - Multi-handler failure tests.
 - Queue saturation tests.
 - Shutdown and flushing tests.
+- Thread-safety verification.
 - Documentation and usage examples.
 - Performance measurement and optimization.
 
 ## Future possibilities
 
-These are not part of the initial implementation commitment:
+These are not commitments for the initial implementation:
 
 - Structured JSON formatting.
 - SQLite persistence adapter.
 - Additional external destinations.
 - Runtime reconfiguration.
-- Performance benchmarks using JMH.
+- JMH performance benchmarks.
 
 New features should be justified by actual requirements rather than
-added pre-emptively.
+introduced pre-emptively.
