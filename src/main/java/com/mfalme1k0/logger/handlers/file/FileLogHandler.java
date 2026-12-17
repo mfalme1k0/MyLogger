@@ -18,6 +18,7 @@ public final class FileLogHandler implements LogHandler {
     private final BufferedWriter writer;
 
     private boolean closed;
+
     public FileLogHandler(Path path, LogFormatter formatter) throws IOException {
         Objects.requireNonNull(path, "path");
         this.formatter = Objects.requireNonNull(formatter, "formatter");
@@ -35,6 +36,7 @@ public final class FileLogHandler implements LogHandler {
                 StandardOpenOption.APPEND
         );
     }
+
     @Override
     public synchronized void publish(LogEvent event) {
         Objects.requireNonNull(event, "event");
@@ -48,7 +50,6 @@ public final class FileLogHandler implements LogHandler {
         }
     }
 
-
     @Override
     public synchronized void flush() {
         ensureOpen();
@@ -59,6 +60,7 @@ public final class FileLogHandler implements LogHandler {
             throw new LogFileException("Failed to flush log file", exception);
         }
     }
+
     @Override
     public synchronized void close() {
         if (closed) {
