@@ -135,4 +135,36 @@ class FileLogHandlerTest {
                 "main"
         );
     }
+    @Test
+    void shouldFlushPendingEntriesWhenClosed() throws IOException {
+        Path logFile = tempDir.resolve("application.log");
+
+        FileLogHandler handler = new FileLogHandler(
+                logFile,
+                event -> event.message()
+        );
+
+        handler.publish(createEvent());
+
+        handler.close();
+
+        assertEquals(
+                "Application started" + System.lineSeparator(),
+                Files.readString(logFile, StandardCharsets.UTF_8)
+        );
+    }
+    @Test
+    void shouldRejectFlushAfterClose() throws IOException {
+        FileLogHandler handler = new FileLogHandler(
+                tempDir.resolve("application.log"),
+                event -> event.message()
+        );
+
+        handler.close();
+
+        assertThrows(
+                IllegalStateException.class,
+                handler::flush
+        );
+    }
 }
