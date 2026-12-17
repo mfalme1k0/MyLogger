@@ -62,7 +62,14 @@ public final class SynchronousLogPipeline {
         }
 
         for (LogHandler handler : handlers) {
-            handler.publish(event);
+            try {
+                handler.publish(event);
+            } catch (RuntimeException ex) {
+                System.err.println(
+                        "[MyLogger] handler " + handler.getClass().getName()
+                                + " failed to publish event at level " + event.level()
+                                + ": " + ex);
+            }
         }
     }
 }

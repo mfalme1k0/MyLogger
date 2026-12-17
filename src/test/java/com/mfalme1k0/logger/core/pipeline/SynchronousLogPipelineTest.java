@@ -80,31 +80,29 @@ class SynchronousLogPipelineTest {
     }
 
     @Test
-    void shouldPropagateHandlerFailureAndStopDispatch() {
-        RuntimeException failure = new RuntimeException("Handler failed");
-        RecordingHandler first = new RecordingHandler();
-        LogHandler failing = event -> {
-            throw failure;
-        };
-        RecordingHandler last = new RecordingHandler();
+    void shouldContinueDispatchWhenHandlerThrows() {
+        List<String> received = new ArrayList<>();
+        LogHandler failing = event -> { throw new RuntimeException("boom"); };
+        LogHandler recording = event -> received.add(event.message());
 
         SynchronousLogPipeline pipeline = new SynchronousLogPipeline(
-                LogLevel.TRACE,
-                List.of(first, failing, last)
-        );
+                LogLevel.INFO, List.of(failing, recording));
 
-        assertSame(
-                failure,
-                assertThrows(
-                        RuntimeException.class,
-                        () -> pipeline.publish(createEvent(LogLevel.INFO))
-                )
-        );
+        pipeline.publish(new LogEvent(
+                Instant.now(), LogLevel.INFO, "logger", "hello", null, "main"));
 
-        assertEquals(1, first.events.size());
-        assertTrue(last.events.isEmpty());
+        assertEquals(List.of("hello"), received);
     }
 
+    @Test
+    void shouldNotPropagateHandlerFailureToCaller() {
+        LogHandler failing = event -> { throw new RuntimeException("boom"); };
+        SynchronousLogPipeline pipeline = new SynchronousLogPipeline(
+                LogLevel.INFO, List.of(failing));
+
+        assertDoesNotThrow(() -> pipeline.publish(new LogEvent(
+                Instant.now(), LogLevel.INFO, "logger", "hello", null, "main")));
+    }
     @Test
     void shouldRejectNullEvent() {
         SynchronousLogPipeline pipeline =
