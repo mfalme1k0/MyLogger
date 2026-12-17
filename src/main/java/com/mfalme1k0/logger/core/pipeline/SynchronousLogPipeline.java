@@ -6,20 +6,52 @@ import com.mfalme1k0.logger.spi.handler.LogHandler;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class SynchronousLogPipeline {
 
     private final LogLevel threshold;
-    private final List<LogHandler> handlers;
+    private final CopyOnWriteArrayList<LogHandler> handlers;
 
     public SynchronousLogPipeline(
             LogLevel threshold,
             List<LogHandler> handlers
     ) {
         this.threshold = Objects.requireNonNull(threshold, "threshold");
-        this.handlers = List.copyOf(
+        this.handlers = new CopyOnWriteArrayList<>(
                 Objects.requireNonNull(handlers, "handlers")
         );
+
+        if (this.handlers.contains(null)) {
+            throw new NullPointerException("handlers must not contain null");
+        }
+    }
+
+    public synchronized void addHandler(LogHandler handler) {
+        Objects.requireNonNull(handler, "handler");
+
+        for (LogHandler existing : handlers) {
+            if (existing == handler) {
+                throw new IllegalArgumentException(
+                        "Handler is already registered"
+                );
+            }
+        }
+
+        handlers.add(handler);
+    }
+
+    public synchronized boolean removeHandler(LogHandler handler) {
+        Objects.requireNonNull(handler, "handler");
+
+        for (int i = 0; i < handlers.size(); i++) {
+            if (handlers.get(i) == handler) {
+                handlers.remove(i);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public void publish(LogEvent event) {

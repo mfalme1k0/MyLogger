@@ -21,4 +21,16 @@ public final class LoggerFactory {
 
         return new DefaultLogger(name, pipeline);
     }
+    public static LoggerContext createContext(
+            String name,
+            LogLevel threshold,
+            List<LogHandler> handlers
+    ) {
+        SynchronousLogPipeline pipeline =
+                new SynchronousLogPipeline(threshold, handlers);
+
+        Logger logger = new DefaultLogger(name, pipeline);
+
+        return new LoggerContext(logger, pipeline);
+    }
 }
