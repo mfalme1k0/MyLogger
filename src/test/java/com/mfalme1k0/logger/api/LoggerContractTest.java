@@ -1,5 +1,6 @@
 package com.mfalme1k0.logger.api;
 
+import com.mfalme1k0.logger.core.level.LogLevel;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,6 +41,19 @@ class LoggerContractTest {
         });
     }
 
+    @Test
+    void shouldExposeIsEnabledForEveryLogLevel() {
+        Logger logger = new TestLogger("com.example.Application");
+
+        assertDoesNotThrow(() -> {
+            logger.isEnabled(LogLevel.TRACE);
+            logger.isEnabled(LogLevel.DEBUG);
+            logger.isEnabled(LogLevel.INFO);
+            logger.isEnabled(LogLevel.WARN);
+            logger.isEnabled(LogLevel.ERROR);
+        });
+    }
+
     private static final class TestLogger implements Logger {
 
         private final String name;
@@ -51,6 +65,11 @@ class LoggerContractTest {
         @Override
         public String name() {
             return name;
+        }
+
+        @Override
+        public boolean isEnabled(LogLevel level) {
+            return true;
         }
 
         @Override
