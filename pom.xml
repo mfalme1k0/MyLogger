@@ -12,6 +12,21 @@
 
     <name>Custom Logger</name>
     <description>A modular Java logging library.</description>
+    <url>https://github.com/mfalme1k0/MyLogger</url>
+
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/license/mit</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <scm>
+        <url>https://github.com/mfalme1k0/MyLogger</url>
+        <connection>scm:git:https://github.com/mfalme1k0/MyLogger.git</connection>
+        <developerConnection>scm:git:https://github.com/mfalme1k0/MyLogger.git</developerConnection>
+    </scm>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
