@@ -224,6 +224,7 @@ class LoggerContextTest {
 
         AtomicBoolean running = new AtomicBoolean(true);
         AtomicInteger published = new AtomicInteger();
+        CountDownLatch publishing1 = new CountDownLatch(1);
 
         RecordingHandler dynamicHandler = new RecordingHandler();
 
@@ -232,14 +233,17 @@ class LoggerContextTest {
                 while (running.get()) {
                     context.logger().info("Concurrent event");
                     published.incrementAndGet();
+                    publishing1.countDown();
                 }
             });
 
             Future<?> modifying = executor.submit(() -> {
+                publishing1.await();
                 for (int i = 0; i < 500; i++) {
                     context.addHandler(dynamicHandler);
                     context.removeHandler(dynamicHandler);
                 }
+                return null;
             });
 
             modifying.get();
