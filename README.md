@@ -9,8 +9,8 @@ including runtime registration and removal of handlers.
 
 > **Development status:** Early development. The synchronous logging
 > foundation, public API, logger factory, built-in console and file handlers,
-> and runtime handler registration are implemented. Asynchronous dispatch
-> and coordinated lifecycle management remain planned. Not yet recommended
+> runtime handler registration, and context flush and shutdown are
+> implemented. Asynchronous dispatch remains planned. Not yet recommended
 > for production use.
 
 ## Project goals
@@ -52,7 +52,7 @@ including runtime registration and removal of handlers.
 | `SynchronousLogPipeline` | Implemented |
 | Runtime handler registration and removal | Implemented |
 | Asynchronous dispatcher | Planned |
-| Coordinated lifecycle management | Planned |
+| Context flush and shutdown (`LoggerContext`) | Implemented |
 | Database persistence handler | Not implemented |
 
 ## Basic usage
@@ -77,3 +77,12 @@ Logger logger = LoggerFactory.create(
 
 logger.info("Application started");
 logger.error("An operation failed", exception);
+```
+
+`FileLogHandler` throws `IOException` from its constructor if the file
+cannot be opened. Each event is flushed to the file as it is logged.
+A `Logger` from `LoggerFactory.create()` never closes its handlers; close
+them yourself. To have shutdown handled for you, use
+`LoggerFactory.createContext()`: `LoggerContext.close()` (also usable in
+try-with-resources) closes every handler still registered, after which
+logging is a no-op. Handlers removed earlier are not closed.

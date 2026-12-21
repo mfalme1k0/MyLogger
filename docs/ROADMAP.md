@@ -93,7 +93,7 @@ Concrete handler lifecycle behaviour is covered separately.
 - Reject null configuration and events.
 - Support concurrent publication and handler-registry mutation.
 - Use stable handler snapshots during publication.
-- Define fail-fast handler failure behaviour.
+- Isolate handler failures from the caller and from other handlers.
 
 ## Stage 9 — Default logger
 
@@ -124,17 +124,18 @@ Concrete handler lifecycle behaviour is covered separately.
 
 ## Stage 11 — Lifecycle management
 
-**Status: Planned**
+**Status: Complete**
 
-- Define explicit ownership of configured handlers.
-- Define context-level flush guarantees.
-- Define coordinated shutdown.
-- Close owned resources.
+- Define explicit ownership: handlers registered with a context are
+  closed by it; removed handlers return to the caller.
+- Implement `LoggerContext.flush()`.
+- Implement idempotent `LoggerContext.close()`.
+- Isolate handler flush and close failures.
 - Define behaviour for logging and registration after shutdown.
-- Test repeated shutdown and publication after closure.
+- Test repeated shutdown, publication after closure and closing while
+  other threads are logging.
 
-This stage is separate from runtime handler registration. The current
-context does not automatically close handlers.
+`LoggerFactory.create()` has no context; its handlers stay caller-owned.
 
 ## Stage 12 — Asynchronous dispatcher
 
