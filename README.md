@@ -70,6 +70,8 @@ optional JSON formatting.
 | RateLimitHandler                         | Implemented |
 | Injectable Clock                         | Implemented |
 | JVM shutdown hook helper                 | Implemented |
+| LoggingSystem bootstrap                  | Implemented |
+| SLF4J 2.x bridge                         | Implemented |
 | Database persistence handler           | Not started |
 
 ## Basic usage (synchronous)
@@ -176,6 +178,25 @@ LogHandler limited = new RateLimitHandler(consoleHandler, 100); // max 100/sec
 
 context.registerShutdownHook(); // flush+close on JVM exit
 ```
+
+
+## SLF4J integration
+
+MyLogger registers as an SLF4J 2.x service provider. Initialize once at startup:
+
+```java
+LoggerContext context = com.mfalme1k0.logger.api.LoggerFactory.createContext(
+        "root", LogLevel.INFO, List.of(consoleHandler, fileHandler));
+LoggingSystem.initialize(context);
+context.registerShutdownHook();
+
+// Any library using SLF4J now routes here:
+org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MyService.class);
+log.info("order {} paid", orderId);
+```
+
+SLF4J MDC maps to MyLogger MDC. Add `slf4j-api` on the application classpath
+(declared by this project as a dependency).
 
 ## Building and testing
 
