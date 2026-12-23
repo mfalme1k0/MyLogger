@@ -5,8 +5,14 @@ import com.mfalme1k0.logger.spi.formatter.LogFormatter;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.Map;
 import java.util.Objects;
 
+/**
+ * Default single-line text formatter. Newlines and carriage returns in the
+ * logger name and message are escaped so untrusted input cannot forge
+ * additional log entries. Non-empty MDC context is appended as key=value pairs.
+ */
 public final class DefaultLogFormatter implements LogFormatter {
 
     @Override
@@ -18,11 +24,27 @@ public final class DefaultLogFormatter implements LogFormatter {
                 .append(" [")
                 .append(event.level())
                 .append("] [")
-                .append(event.threadName())
+                .append(escape(event.threadName()))
                 .append("] ")
-                .append(event.loggerName())
+                .append(escape(event.loggerName()))
                 .append(" - ")
-                .append(event.message());
+                .append(escape(event.message()));
+
+        Map<String, String> context = event.context();
+        if (context != null && !context.isEmpty()) {
+            formatted.append(" {");
+            boolean first = true;
+            for (Map.Entry<String, String> entry : context.entrySet()) {
+                if (!first) {
+                    formatted.append(", ");
+                }
+                first = false;
+                formatted.append(escape(entry.getKey()))
+                        .append('=')
+                        .append(escape(entry.getValue()));
+            }
+            formatted.append('}');
+        }
 
         if (event.throwable() != null) {
             StringWriter stackTrace = new StringWriter();
@@ -36,5 +58,22 @@ public final class DefaultLogFormatter implements LogFormatter {
         }
 
         return formatted.toString();
+    }
+
+    /**
+     * Escapes CR and LF so a single event remains a single logical line in
+     * the primary log record (stack traces are appended separately).
+     */
+    static String escape(String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        if (value.indexOf('\n') < 0 && value.indexOf('\r') < 0 && value.indexOf('\\') < 0) {
+            return value;
+        }
+        return value
+                .replace("\\", "\\\\")
+                .replace("\r", "\\r")
+                .replace("\n", "\\n");
     }
 }

@@ -72,34 +72,34 @@ class LoggerContractTest {
             return true;
         }
 
-        @Override
-        public void trace(String message) {}
+        @Override public void trace(String message) {}
+        @Override public void trace(String message, Throwable throwable) {}
+        @Override public void trace(String pattern, Object arg) {}
+        @Override public void trace(String pattern, Object arg1, Object arg2) {}
+        @Override public void trace(String pattern, Object... args) {}
 
-        @Override
-        public void trace(String message, Throwable throwable) {}
+        @Override public void debug(String message) {}
+        @Override public void debug(String message, Throwable throwable) {}
+        @Override public void debug(String pattern, Object arg) {}
+        @Override public void debug(String pattern, Object arg1, Object arg2) {}
+        @Override public void debug(String pattern, Object... args) {}
 
-        @Override
-        public void debug(String message) {}
+        @Override public void info(String message) {}
+        @Override public void info(String message, Throwable throwable) {}
+        @Override public void info(String pattern, Object arg) {}
+        @Override public void info(String pattern, Object arg1, Object arg2) {}
+        @Override public void info(String pattern, Object... args) {}
 
-        @Override
-        public void debug(String message, Throwable throwable) {}
+        @Override public void warn(String message) {}
+        @Override public void warn(String message, Throwable throwable) {}
+        @Override public void warn(String pattern, Object arg) {}
+        @Override public void warn(String pattern, Object arg1, Object arg2) {}
+        @Override public void warn(String pattern, Object... args) {}
 
-        @Override
-        public void info(String message) {}
-
-        @Override
-        public void info(String message, Throwable throwable) {}
-
-        @Override
-        public void warn(String message) {}
-
-        @Override
-        public void warn(String message, Throwable throwable) {}
-
-        @Override
-        public void error(String message) {}
-
-        @Override
-        public void error(String message, Throwable throwable) {}
+        @Override public void error(String message) {}
+        @Override public void error(String message, Throwable throwable) {}
+        @Override public void error(String pattern, Object arg) {}
+        @Override public void error(String pattern, Object arg1, Object arg2) {}
+        @Override public void error(String pattern, Object... args) {}
     }
 }

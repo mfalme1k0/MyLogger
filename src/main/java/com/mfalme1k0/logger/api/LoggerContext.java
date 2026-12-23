@@ -1,6 +1,7 @@
 package com.mfalme1k0.logger.api;
 
-import com.mfalme1k0.logger.core.pipeline.SynchronousLogPipeline;
+import com.mfalme1k0.logger.core.level.LogLevel;
+import com.mfalme1k0.logger.core.pipeline.LogPipeline;
 import com.mfalme1k0.logger.spi.handler.LogHandler;
 
 import java.util.Objects;
@@ -8,15 +9,27 @@ import java.util.Objects;
 public final class LoggerContext implements AutoCloseable {
 
     private final Logger logger;
-    private final SynchronousLogPipeline pipeline;
+    private final LogPipeline pipeline;
 
-    LoggerContext(Logger logger, SynchronousLogPipeline pipeline) {
+    LoggerContext(Logger logger, LogPipeline pipeline) {
         this.logger = Objects.requireNonNull(logger, "logger");
         this.pipeline = Objects.requireNonNull(pipeline, "pipeline");
     }
 
     public Logger logger() {
         return logger;
+    }
+
+    public LogLevel getThreshold() {
+        return pipeline.getThreshold();
+    }
+
+    /**
+     * Changes the severity threshold for subsequent events. Has no effect
+     * on events already queued on an asynchronous pipeline.
+     */
+    public void setThreshold(LogLevel threshold) {
+        pipeline.setThreshold(threshold);
     }
 
     public void addHandler(LogHandler handler) {

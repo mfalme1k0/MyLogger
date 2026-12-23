@@ -51,6 +51,7 @@ Concrete handler lifecycle behaviour is covered separately.
 - Implement `DefaultLogFormatter`.
 - Format event metadata.
 - Append Throwable stack traces.
+- Escape CR/LF in logger name and message to prevent log forging.
 - Test formatting behaviour.
 
 ## Stage 5 — Console handler
@@ -70,6 +71,7 @@ Concrete handler lifecycle behaviour is covered separately.
 - Support append and file creation.
 - Create missing parent directories.
 - Use UTF-8 output.
+- Flush after each publish so crashes do not lose recent events.
 - Test publication, flushing, closure and invalid lifecycle operations.
 - Introduce `LogFileException` for I/O failures.
 
@@ -80,6 +82,7 @@ Concrete handler lifecycle behaviour is covered separately.
 - Define the consumer-facing `Logger` interface.
 - Support severity-specific logging methods.
 - Support optional exceptions.
+- Tolerate null messages at the API boundary.
 - Keep handler and pipeline details out of the interface.
 
 ## Stage 8 — Synchronous pipeline
@@ -91,9 +94,10 @@ Concrete handler lifecycle behaviour is covered separately.
 - Dispatch accepted events to multiple handlers.
 - Preserve configured handler order.
 - Reject null configuration and events.
+- Reject duplicate handler instances at construction and registration.
 - Support concurrent publication and handler-registry mutation.
 - Use stable handler snapshots during publication.
-- Isolate handler failures from the caller and from other handlers.
+- Isolate handler failures so one broken destination does not stop others.
 
 ## Stage 9 — Default logger
 
@@ -103,7 +107,7 @@ Concrete handler lifecycle behaviour is covered separately.
 - Capture event timestamps.
 - Capture calling thread names.
 - Construct `LogEvent` instances.
-- Delegate event delivery to the synchronous pipeline.
+- Delegate event delivery to the pipeline abstraction.
 - Test all severity methods and Throwable overloads.
 
 ## Stage 10 — Logger assembly and runtime handler management
@@ -126,54 +130,67 @@ Concrete handler lifecycle behaviour is covered separately.
 
 **Status: Complete**
 
-- Define explicit ownership: handlers registered with a context are
-  closed by it; removed handlers return to the caller.
-- Implement `LoggerContext.flush()`.
-- Implement idempotent `LoggerContext.close()`.
-- Isolate handler flush and close failures.
-- Define behaviour for logging and registration after shutdown.
-- Test repeated shutdown, publication after closure and closing while
-  other threads are logging.
-
-`LoggerFactory.create()` has no context; its handlers stay caller-owned.
+- Introduce `LogPipeline` as the shared contract for sync and async paths.
+- Context-level `flush()` reaches every registered handler.
+- Context-level `close()` closes currently registered handlers and stops logging.
+- Logging and registration after shutdown are no-ops / rejected.
+- Removed handlers are not closed by the context.
+- Close is idempotent and continues when individual handlers fail to close.
+- Concurrent logging during close never throws into application threads.
+- End-to-end coverage of flush, close, and race conditions.
 
 ## Stage 12 — Asynchronous dispatcher
 
+**Status: Complete**
+
+- `AsyncLogPipeline` with bounded `ArrayBlockingQueue`.
+- Single daemon worker thread preserves per-pipeline ordering.
+- `OverflowPolicy.BLOCK` and `OverflowPolicy.DROP` for queue saturation.
+- Dropped-event accounting and stderr reporting.
+- Flush waits for queue drain then flushes handlers.
+- Close drains remaining work, closes handlers, and joins the worker.
+- `LoggerFactory.createAsync` / `createAsyncContext` entry points.
+- Unit tests for ordering, drop policy, drain-on-close, and handler isolation.
+
+## Stage 13 — Structured extras
+
+**Status: Complete**
+
+- Parameterized message API with `{}` placeholders on every severity.
+- Last-argument `Throwable` extraction from varargs patterns.
+- Thread-local `MDC` with immutable snapshots on each `LogEvent`.
+- `DefaultLogFormatter` renders non-empty context as `{k=v, ...}`.
+- `JsonLogFormatter` emits JSON Lines suitable for aggregators.
+- Level-gate skips formatting when the event would be filtered.
+
+## Stage 14 — Runtime control and rolling files
+
+**Status: Complete**
+
+- `LogPipeline.getThreshold` / `setThreshold` with live effect on subsequent events.
+- `LoggerContext` exposes threshold control.
+- `RollingFileLogHandler` size-based rotation with numbered archives.
+- Tests for threshold changes and roll behaviour.
+
+## Stage 15 — Integration and reliability
+
 **Status: Planned**
 
-- Introduce bounded queueing.
-- Define queue saturation and backpressure.
-- Preserve ordering according to the selected worker model.
-- Define asynchronous handler failure behaviour.
-- Define flush and shutdown guarantees.
-- Test concurrency without timing-dependent sleeps.
-
-The intended starting point is a bounded queue with a single worker.
-This remains a design direction until implementation and tests validate
-it.
-
-## Stage 13 — Integration and reliability
-
-**Status: Planned**
-
-- End-to-end tests.
-- Multi-handler failure tests.
-- Queue saturation tests.
-- Shutdown and flushing tests.
-- Thread-safety verification.
-- Documentation and usage examples.
-- Performance measurement and optimization.
+- Expanded multi-handler failure matrix.
+- Queue saturation stress tests under load.
+- JMH performance baselines for sync vs async paths.
+- Additional documentation and usage examples.
+- Module descriptor / JPMS packaging evaluation.
 
 ## Future possibilities
 
 These are not commitments for the initial implementation:
 
-- Structured JSON formatting.
 - SQLite persistence adapter.
-- Additional external destinations.
 - Runtime configuration of thresholds and formatters.
-- JMH performance benchmarks.
+- Additional external destinations (syslog, HTTP).
+- SLF4J bridge module.
+- Marker / key-value structured argument API beyond string formatting.
 
 New features should be justified by actual requirements rather than
 introduced pre-emptively.
-EOF

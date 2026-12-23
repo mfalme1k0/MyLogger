@@ -120,18 +120,14 @@ pipeline's configured destinations.
 
 The pipeline does not own handler lifecycle.
 
-## 12. Handler failure isolation
+## 12. Fail-fast synchronous dispatch
 
-**Decision:** Catch `RuntimeException` thrown by a handler, report it on
-`System.err`, and continue dispatching the event to the remaining
-handlers.
+**Decision:** Propagate handler failures and stop dispatching the current
+event to subsequent handlers.
 
-**Rationale:** A failing output destination (for example a full disk)
-must not crash the application or silence the other destinations. This
-replaces the earlier fail-fast policy.
-
-`Error`s are deliberately not caught. Reporting on `System.err` is a
-placeholder until a configurable error callback is justified.
+**Rationale:** The initial synchronous implementation should not silently
+swallow output failures or introduce an unvalidated error-isolation
+mechanism.
 
 This is the current implementation policy, not necessarily the final
 policy for asynchronous dispatch.
@@ -149,12 +145,14 @@ without changing the consumer-facing `Logger` contract.
 
 ## 14. Handler resource ownership
 
-**Decision:** Concrete handlers manage their own resources. The pipeline
-does not close handlers on its own; see decision 18 for context shutdown.
+**Decision:** Concrete handlers manage their own resources. The current
+pipeline does not close handlers.
 
 **Rationale:** The console handler receives an externally owned stream,
 while the file handler owns its writer. Resource ownership therefore
 belongs with the concrete handler and its caller.
+
+Coordinated lifecycle management remains future work.
 
 ## 15. Runtime handler management through LoggerContext
 
@@ -174,8 +172,8 @@ operations.
 `LoggerFactory.createContext()` provides the additional runtime
 management capability.
 
-Shutdown of the handlers registered with the context is covered by
-decision 18.
+The context does not currently coordinate handler shutdown or resource
+ownership.
 
 ## 16. Copy-on-write handler registry
 
@@ -204,34 +202,14 @@ handler concurrently.
 
 ## 17. Handler ownership and runtime removal
 
-**Decision:** Removing a handler returns it to the caller without closing
-it. Registering a handler with a `LoggerContext` makes it part of what
-that context closes (decision 18).
+**Decision:** Registering or removing a handler does not transfer or
+terminate ownership of its resources.
 
 **Rationale:** The application constructs and supplies handlers.
 Automatically closing a handler during removal could invalidate a
 resource still used elsewhere by the application.
 
-A handler removed from a context, or used with a `Logger` from
-`LoggerFactory.create()`, remains the caller's to flush and close.
+The caller remains responsible for flushing and closing handlers when
+appropriate.
 
-## 18. Context-owned shutdown
-
-**Decision:** `LoggerContext` is `AutoCloseable`. `close()` closes every
-handler still registered with it and stops logging. `flush()` flushes
-them. Handlers removed beforehand are not closed.
-
-**Rationale:** An application that registers handlers through a context
-needs one place to shut logging down. Tying ownership to registration
-keeps it explicit: handing a handler to the context hands it the
-shutdown, and `removeHandler` hands it back.
-
-`close()` is idempotent. Afterwards logging calls are silent no-ops
-(logging must not crash the application), `isEnabled` returns false and
-`addHandler` throws `IllegalStateException`. A handler failing to flush
-or close is reported on `System.err` and does not stop the others,
-consistent with decision 12. An event published concurrently with
-`close()` may be dropped.
-
-`LoggerFactory.create()` has no context and therefore no shutdown;
-callers keep the handlers and close them themselves.
+Coordinated lifecycle management is a separate future concern.

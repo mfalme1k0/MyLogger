@@ -12,6 +12,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Objects;
 
+/**
+ * Appends formatted log events to a file. Creates missing parent directories.
+ * Each published event is flushed so a process crash does not lose recent
+ * entries. The handler owns its writer and closes it on {@link #close()}.
+ */
 public final class FileLogHandler implements LogHandler {
 
     private final LogFormatter formatter;
@@ -45,6 +50,7 @@ public final class FileLogHandler implements LogHandler {
         try {
             writer.write(formatter.format(event));
             writer.newLine();
+            writer.flush();
         } catch (IOException exception) {
             throw new LogFileException("Failed to write log event", exception);
         }

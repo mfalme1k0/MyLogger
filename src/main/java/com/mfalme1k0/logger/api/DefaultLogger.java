@@ -1,8 +1,10 @@
 package com.mfalme1k0.logger.api;
 
+import com.mfalme1k0.logger.core.context.MDC;
 import com.mfalme1k0.logger.core.event.LogEvent;
 import com.mfalme1k0.logger.core.level.LogLevel;
-import com.mfalme1k0.logger.core.pipeline.SynchronousLogPipeline;
+import com.mfalme1k0.logger.core.message.MessageFormatter;
+import com.mfalme1k0.logger.core.pipeline.LogPipeline;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -10,9 +12,9 @@ import java.util.Objects;
 public final class DefaultLogger implements Logger {
 
     private final String name;
-    private final SynchronousLogPipeline pipeline;
+    private final LogPipeline pipeline;
 
-    public DefaultLogger(String name, SynchronousLogPipeline pipeline) {
+    public DefaultLogger(String name, LogPipeline pipeline) {
         this.name = Objects.requireNonNull(name, "name");
 
         if (name.isBlank()) {
@@ -43,6 +45,21 @@ public final class DefaultLogger implements Logger {
     }
 
     @Override
+    public void trace(String pattern, Object arg) {
+        logFormatted(LogLevel.TRACE, pattern, arg);
+    }
+
+    @Override
+    public void trace(String pattern, Object arg1, Object arg2) {
+        logFormatted(LogLevel.TRACE, pattern, arg1, arg2);
+    }
+
+    @Override
+    public void trace(String pattern, Object... args) {
+        logFormatted(LogLevel.TRACE, pattern, args);
+    }
+
+    @Override
     public void debug(String message) {
         log(LogLevel.DEBUG, message, null);
     }
@@ -50,6 +67,21 @@ public final class DefaultLogger implements Logger {
     @Override
     public void debug(String message, Throwable throwable) {
         log(LogLevel.DEBUG, message, throwable);
+    }
+
+    @Override
+    public void debug(String pattern, Object arg) {
+        logFormatted(LogLevel.DEBUG, pattern, arg);
+    }
+
+    @Override
+    public void debug(String pattern, Object arg1, Object arg2) {
+        logFormatted(LogLevel.DEBUG, pattern, arg1, arg2);
+    }
+
+    @Override
+    public void debug(String pattern, Object... args) {
+        logFormatted(LogLevel.DEBUG, pattern, args);
     }
 
     @Override
@@ -63,6 +95,21 @@ public final class DefaultLogger implements Logger {
     }
 
     @Override
+    public void info(String pattern, Object arg) {
+        logFormatted(LogLevel.INFO, pattern, arg);
+    }
+
+    @Override
+    public void info(String pattern, Object arg1, Object arg2) {
+        logFormatted(LogLevel.INFO, pattern, arg1, arg2);
+    }
+
+    @Override
+    public void info(String pattern, Object... args) {
+        logFormatted(LogLevel.INFO, pattern, args);
+    }
+
+    @Override
     public void warn(String message) {
         log(LogLevel.WARN, message, null);
     }
@@ -70,6 +117,21 @@ public final class DefaultLogger implements Logger {
     @Override
     public void warn(String message, Throwable throwable) {
         log(LogLevel.WARN, message, throwable);
+    }
+
+    @Override
+    public void warn(String pattern, Object arg) {
+        logFormatted(LogLevel.WARN, pattern, arg);
+    }
+
+    @Override
+    public void warn(String pattern, Object arg1, Object arg2) {
+        logFormatted(LogLevel.WARN, pattern, arg1, arg2);
+    }
+
+    @Override
+    public void warn(String pattern, Object... args) {
+        logFormatted(LogLevel.WARN, pattern, args);
     }
 
     @Override
@@ -82,18 +144,53 @@ public final class DefaultLogger implements Logger {
         log(LogLevel.ERROR, message, throwable);
     }
 
+    @Override
+    public void error(String pattern, Object arg) {
+        logFormatted(LogLevel.ERROR, pattern, arg);
+    }
+
+    @Override
+    public void error(String pattern, Object arg1, Object arg2) {
+        logFormatted(LogLevel.ERROR, pattern, arg1, arg2);
+    }
+
+    @Override
+    public void error(String pattern, Object... args) {
+        logFormatted(LogLevel.ERROR, pattern, args);
+    }
+
+    private void logFormatted(LogLevel level, String pattern, Object... args) {
+        if (!pipeline.isEnabled(level)) {
+            return;
+        }
+
+        Throwable throwable = null;
+        Object[] messageArgs = args;
+
+        if (args != null && args.length > 0 && args[args.length - 1] instanceof Throwable last) {
+            throwable = last;
+            messageArgs = new Object[args.length - 1];
+            System.arraycopy(args, 0, messageArgs, 0, args.length - 1);
+        }
+
+        log(level, MessageFormatter.format(pattern, messageArgs), throwable);
+    }
+
     private void log(LogLevel level, String message, Throwable throwable) {
         if (!pipeline.isEnabled(level)) {
             return;
         }
 
+        String safeMessage = message == null ? "null" : message;
+
         LogEvent event = new LogEvent(
                 Instant.now(),
                 level,
                 name,
-                message,
+                safeMessage,
                 throwable,
-                Thread.currentThread().getName()
+                Thread.currentThread().getName(),
+                MDC.getCopyOfContextMap()
         );
 
         pipeline.publish(event);

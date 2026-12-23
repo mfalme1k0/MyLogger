@@ -230,16 +230,10 @@ When an event has a `Throwable`, its stack trace is appended.
 Package: `com.mfalme1k0.logger.internal`
 
 Reserved for implementation details that should not become part of the
-public API without a clear use case.
-
-Planned responsibilities include:
-
-- Asynchronous event dispatch.
-- Queue management.
-- Delivery coordination.
-- Coordinated resource lifecycle and shutdown.
-
-These capabilities are not yet implemented.
+public API without a clear use case. Asynchronous dispatch, queue
+management, and lifecycle coordination are implemented in
+`core.pipeline` (`AsyncLogPipeline`, `SynchronousLogPipeline`) rather
+than under `internal` for discoverability during early development.
 
 ## 3. Synchronous event flow
 
