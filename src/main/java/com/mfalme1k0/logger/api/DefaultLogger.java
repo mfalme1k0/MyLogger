@@ -1,11 +1,13 @@
 package com.mfalme1k0.logger.api;
 
 import com.mfalme1k0.logger.core.context.MDC;
+import com.mfalme1k0.logger.core.marker.Markers;
 import com.mfalme1k0.logger.core.event.LogEvent;
 import com.mfalme1k0.logger.core.level.LogLevel;
 import com.mfalme1k0.logger.core.message.MessageFormatter;
 import com.mfalme1k0.logger.core.pipeline.LogPipeline;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -14,8 +16,13 @@ public final class DefaultLogger implements Logger {
 
     private final String name;
     private final LogPipeline pipeline;
+    private final Clock clock;
 
     public DefaultLogger(String name, LogPipeline pipeline) {
+        this(name, pipeline, Clock.systemUTC());
+    }
+
+    public DefaultLogger(String name, LogPipeline pipeline, Clock clock) {
         this.name = Objects.requireNonNull(name, "name");
 
         if (name.isBlank()) {
@@ -23,6 +30,7 @@ public final class DefaultLogger implements Logger {
         }
 
         this.pipeline = Objects.requireNonNull(pipeline, "pipeline");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     @Override
@@ -219,13 +227,14 @@ public final class DefaultLogger implements Logger {
         String safeMessage = message == null ? "null" : message;
 
         LogEvent event = new LogEvent(
-                Instant.now(),
+                clock.instant(),
                 level,
                 name,
                 safeMessage,
                 throwable,
                 Thread.currentThread().getName(),
-                MDC.getCopyOfContextMap()
+                MDC.getCopyOfContextMap(),
+                Markers.getCopy()
         );
 
         pipeline.publish(event);

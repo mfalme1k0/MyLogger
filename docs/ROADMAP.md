@@ -181,7 +181,17 @@ Concrete handler lifecycle behaviour is covered separately.
 - `Supplier<String>` overloads so expensive messages are skipped when disabled.
 - Version bump toward 0.2.0-SNAPSHOT; source and javadoc jars attached on package.
 
-## Stage 16 — Integration and reliability
+## Stage 16 — Markers, rate limiting, clock, shutdown
+
+**Status: Complete**
+
+- Thread-local `Markers` snapshotted onto `LogEvent`.
+- Text and JSON formatters render markers.
+- `RateLimitHandler` drops excess events per second window.
+- `DefaultLogger` accepts an injectable `Clock` for tests.
+- `LoggerContext.registerShutdownHook()` for best-effort JVM exit cleanup.
+
+## Stage 17 — Integration and reliability
 
 **Status: Planned**
 

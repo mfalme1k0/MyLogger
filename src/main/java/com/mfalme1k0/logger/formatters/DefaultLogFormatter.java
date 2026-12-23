@@ -7,6 +7,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Default single-line text formatter. Newlines and carriage returns in the
@@ -29,6 +30,12 @@ public final class DefaultLogFormatter implements LogFormatter {
                 .append(escape(event.loggerName()))
                 .append(" - ")
                 .append(escape(event.message()));
+
+        Set<String> markers = event.markers();
+        if (markers != null && !markers.isEmpty()) {
+            formatted.append(" markers=");
+            formatted.append(markers);
+        }
 
         Map<String, String> context = event.context();
         if (context != null && !context.isEmpty()) {

@@ -66,6 +66,10 @@ optional JSON formatting.
 | LevelFilterHandler                       | Implemented |
 | Named LoggerRegistry                     | Implemented |
 | Lazy Supplier messages                   | Implemented |
+| Markers (thread-local)                   | Implemented |
+| RateLimitHandler                         | Implemented |
+| Injectable Clock                         | Implemented |
+| JVM shutdown hook helper                 | Implemented |
 | Database persistence handler           | Not started |
 
 ## Basic usage (synchronous)
@@ -158,6 +162,19 @@ try (LoggerContext context = LoggerFactory.createContext(
     // Lazy: supplier runs only if INFO is enabled
     db.info(() -> "plan=" + expensiveExplain());
 }
+```
+
+
+## Markers, rate limits, shutdown
+
+```java
+Markers.add("AUDIT");
+logger.info("sensitive operation");
+Markers.clear();
+
+LogHandler limited = new RateLimitHandler(consoleHandler, 100); // max 100/sec
+
+context.registerShutdownHook(); // flush+close on JVM exit
 ```
 
 ## Building and testing

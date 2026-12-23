@@ -7,6 +7,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Emits one JSON object per event (JSON Lines style). Suitable for log
@@ -25,6 +26,20 @@ public final class JsonLogFormatter implements LogFormatter {
         appendField(json, "thread", event.threadName(), false);
         appendField(json, "logger", event.loggerName(), false);
         appendField(json, "message", event.message(), false);
+
+        Set<String> markers = event.markers();
+        if (markers != null && !markers.isEmpty()) {
+            json.append(",\"markers\":[");
+            boolean firstMarker = true;
+            for (String marker : markers) {
+                if (!firstMarker) {
+                    json.append(',');
+                }
+                firstMarker = false;
+                json.append('"').append(escapeJson(marker)).append('"');
+            }
+            json.append(']');
+        }
 
         Map<String, String> context = event.context();
         if (context != null && !context.isEmpty()) {

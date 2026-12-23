@@ -5,6 +5,7 @@ import com.mfalme1k0.logger.core.level.LogLevel;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Immutable representation of a logging event.
@@ -16,6 +17,7 @@ import java.util.Objects;
  * @param throwable  optional associated exception
  * @param threadName name of the thread that produced the event
  * @param context    immutable snapshot of MDC at publication time
+ * @param markers    immutable snapshot of markers at publication time
  */
 public record LogEvent(
         Instant timestamp,
@@ -24,7 +26,8 @@ public record LogEvent(
         String message,
         Throwable throwable,
         String threadName,
-        Map<String, String> context
+        Map<String, String> context,
+        Set<String> markers
 ) {
 
     public LogEvent {
@@ -34,6 +37,7 @@ public record LogEvent(
         Objects.requireNonNull(message, "message");
         Objects.requireNonNull(threadName, "threadName");
         Objects.requireNonNull(context, "context");
+        Objects.requireNonNull(markers, "markers");
 
         if (level == LogLevel.OFF) {
             throw new IllegalArgumentException(
@@ -50,11 +54,9 @@ public record LogEvent(
         }
 
         context = context.isEmpty() ? Map.of() : Map.copyOf(context);
+        markers = markers.isEmpty() ? Set.of() : Set.copyOf(markers);
     }
 
-    /**
-     * Convenience constructor for events without diagnostic context.
-     */
     public LogEvent(
             Instant timestamp,
             LogLevel level,
@@ -63,6 +65,18 @@ public record LogEvent(
             Throwable throwable,
             String threadName
     ) {
-        this(timestamp, level, loggerName, message, throwable, threadName, Map.of());
+        this(timestamp, level, loggerName, message, throwable, threadName, Map.of(), Set.of());
+    }
+
+    public LogEvent(
+            Instant timestamp,
+            LogLevel level,
+            String loggerName,
+            String message,
+            Throwable throwable,
+            String threadName,
+            Map<String, String> context
+    ) {
+        this(timestamp, level, loggerName, message, throwable, threadName, context, Set.of());
     }
 }

@@ -5,12 +5,14 @@ import com.mfalme1k0.logger.core.pipeline.LogPipeline;
 import com.mfalme1k0.logger.spi.handler.LogHandler;
 
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class LoggerContext implements AutoCloseable {
 
     private final Logger logger;
     private final LogPipeline pipeline;
     private final LoggerRegistry registry;
+    private final AtomicBoolean hookRegistered = new AtomicBoolean(false);
 
     LoggerContext(Logger logger, LogPipeline pipeline) {
         this.logger = Objects.requireNonNull(logger, "logger");
@@ -61,6 +63,28 @@ public final class LoggerContext implements AutoCloseable {
     /** Flushes every registered handler. Has no effect after {@link #close()}. */
     public void flush() {
         pipeline.flush();
+    }
+
+    /**
+     * Registers a JVM shutdown hook that flushes and closes this context.
+     * Idempotent. Prefer try-with-resources in application code when possible.
+     */
+    public void registerShutdownHook() {
+        if (!hookRegistered.compareAndSet(false, true)) {
+            return;
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                flush();
+            } catch (RuntimeException ignored) {
+                // best effort during shutdown
+            }
+            try {
+                close();
+            } catch (RuntimeException ignored) {
+                // best effort during shutdown
+            }
+        }, "mylogger-shutdown-" + logger.name()));
     }
 
     /**
