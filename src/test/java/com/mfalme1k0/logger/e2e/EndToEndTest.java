@@ -121,8 +121,8 @@ class EndToEndTest {
         Logger logger = LoggerFactory.create("app", LogLevel.INFO,
                 List.of(new ConsoleLogHandler(formatter, console)));
 
-        assertDoesNotThrow(() -> logger.info(null));
-        assertDoesNotThrow(() -> logger.error(null, new RuntimeException("x")));
+        assertDoesNotThrow(() -> logger.info((String) null));
+        assertDoesNotThrow(() -> logger.error((String) null, new RuntimeException("x")));
         assertTrue(consoleText().contains("app - null"), consoleText());
     }
 

@@ -10,14 +10,32 @@ public final class LoggerContext implements AutoCloseable {
 
     private final Logger logger;
     private final LogPipeline pipeline;
+    private final LoggerRegistry registry;
 
     LoggerContext(Logger logger, LogPipeline pipeline) {
         this.logger = Objects.requireNonNull(logger, "logger");
         this.pipeline = Objects.requireNonNull(pipeline, "pipeline");
+        this.registry = new LoggerRegistry(pipeline);
     }
 
     public Logger logger() {
         return logger;
+    }
+
+    /**
+     * Registry of named loggers that share this context's pipeline and
+     * lifecycle. The primary logger from {@link #logger()} is independent
+     * of names obtained here.
+     */
+    public LoggerRegistry registry() {
+        return registry;
+    }
+
+    /**
+     * Convenience for {@code registry().getLogger(name)}.
+     */
+    public Logger getLogger(String name) {
+        return registry.getLogger(name);
     }
 
     public LogLevel getThreshold() {

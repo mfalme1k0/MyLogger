@@ -172,7 +172,16 @@ Concrete handler lifecycle behaviour is covered separately.
 - `RollingFileLogHandler` size-based rotation with numbered archives.
 - Tests for threshold changes and roll behaviour.
 
-## Stage 15 — Integration and reliability
+## Stage 15 — Registry, filters, lazy messages
+
+**Status: Complete**
+
+- `LoggerRegistry` / `LoggerContext.getLogger(name)` for shared-pipeline named loggers.
+- `LevelFilterHandler` for per-destination minimum levels.
+- `Supplier<String>` overloads so expensive messages are skipped when disabled.
+- Version bump toward 0.2.0-SNAPSHOT; source and javadoc jars attached on package.
+
+## Stage 16 — Integration and reliability
 
 **Status: Planned**
 

@@ -8,6 +8,7 @@ import com.mfalme1k0.logger.core.pipeline.LogPipeline;
 
 import java.time.Instant;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 public final class DefaultLogger implements Logger {
 
@@ -157,6 +158,40 @@ public final class DefaultLogger implements Logger {
     @Override
     public void error(String pattern, Object... args) {
         logFormatted(LogLevel.ERROR, pattern, args);
+    }
+
+
+    @Override
+    public void trace(Supplier<String> messageSupplier) {
+        logSupplier(LogLevel.TRACE, messageSupplier);
+    }
+
+    @Override
+    public void debug(Supplier<String> messageSupplier) {
+        logSupplier(LogLevel.DEBUG, messageSupplier);
+    }
+
+    @Override
+    public void info(Supplier<String> messageSupplier) {
+        logSupplier(LogLevel.INFO, messageSupplier);
+    }
+
+    @Override
+    public void warn(Supplier<String> messageSupplier) {
+        logSupplier(LogLevel.WARN, messageSupplier);
+    }
+
+    @Override
+    public void error(Supplier<String> messageSupplier) {
+        logSupplier(LogLevel.ERROR, messageSupplier);
+    }
+
+    private void logSupplier(LogLevel level, Supplier<String> messageSupplier) {
+        if (!pipeline.isEnabled(level)) {
+            return;
+        }
+        Objects.requireNonNull(messageSupplier, "messageSupplier");
+        log(level, messageSupplier.get(), null);
     }
 
     private void logFormatted(LogLevel level, String pattern, Object... args) {

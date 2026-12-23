@@ -2,6 +2,8 @@ package com.mfalme1k0.logger.api;
 
 import com.mfalme1k0.logger.core.level.LogLevel;
 
+import java.util.function.Supplier;
+
 /**
  * Consumer-facing logging API.
  *
@@ -65,4 +67,19 @@ public interface Logger {
     void error(String pattern, Object arg1, Object arg2);
 
     void error(String pattern, Object... args);
+
+    /**
+     * Lazy message variants. The supplier is invoked only when the level is
+     * enabled, avoiding expensive string work for filtered events.
+     */
+    void trace(Supplier<String> messageSupplier);
+
+    void debug(Supplier<String> messageSupplier);
+
+    void info(Supplier<String> messageSupplier);
+
+    void warn(Supplier<String> messageSupplier);
+
+    void error(Supplier<String> messageSupplier);
 }
+

@@ -63,6 +63,9 @@ optional JSON formatting.
 | Coordinated lifecycle management       | Implemented |
 | Runtime threshold changes               | Implemented |
 | RollingFileLogHandler                    | Implemented |
+| LevelFilterHandler                       | Implemented |
+| Named LoggerRegistry                     | Implemented |
+| Lazy Supplier messages                   | Implemented |
 | Database persistence handler           | Not started |
 
 ## Basic usage (synchronous)
@@ -136,6 +139,25 @@ LogHandler rolling = new RollingFileLogHandler(
         5_000_000 // roll after ~5 MiB
 );
 context.addHandler(rolling);
+```
+
+
+## Named loggers and per-handler filters
+
+```java
+try (LoggerContext context = LoggerFactory.createContext(
+        "application", LogLevel.DEBUG, List.of(
+                new LevelFilterHandler(consoleHandler, LogLevel.WARN),
+                fileHandler
+        ))) {
+    Logger db = context.getLogger("app.db");
+    Logger http = context.getLogger("app.http");
+    db.info("query took {}ms", 12);
+    http.warn("slow response");
+
+    // Lazy: supplier runs only if INFO is enabled
+    db.info(() -> "plan=" + expensiveExplain());
+}
 ```
 
 ## Building and testing

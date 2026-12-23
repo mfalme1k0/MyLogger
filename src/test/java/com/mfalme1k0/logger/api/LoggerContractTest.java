@@ -1,6 +1,8 @@
 package com.mfalme1k0.logger.api;
 
 import com.mfalme1k0.logger.core.level.LogLevel;
+
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,5 +103,12 @@ class LoggerContractTest {
         @Override public void error(String pattern, Object arg) {}
         @Override public void error(String pattern, Object arg1, Object arg2) {}
         @Override public void error(String pattern, Object... args) {}
+
+        @Override public void trace(Supplier<String> messageSupplier) {}
+        @Override public void debug(Supplier<String> messageSupplier) {}
+        @Override public void info(Supplier<String> messageSupplier) {}
+        @Override public void warn(Supplier<String> messageSupplier) {}
+        @Override public void error(Supplier<String> messageSupplier) {}
     }
 }
+
