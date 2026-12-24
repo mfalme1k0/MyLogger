@@ -2,25 +2,64 @@
 
 ## 1. Overview
 
-MyLogger is a synchronous Java logging library designed around a small
-public API, immutable log events, a dispatch pipeline and pluggable
-output handlers.
+MyLogger is a Java logging library built around a small public API, immutable log events, interchangeable dispatch pipelines, and pluggable output handlers.
 
-Its central architectural boundary separates the creation and processing
-of log events from the destinations that consume them.
+Its central architectural boundary separates four responsibilities:
 
-The core does not need to know whether an event is written to a terminal,
-a file, a database or a custom destination.
+1. **Logging API** — accepts application logging calls.
+2. **Event creation** — captures the information associated with a logging call.
+3. **Dispatch pipeline** — applies filtering and coordinates event delivery.
+4. **Handlers and formatters** — transform events into output and deliver them to destinations.
 
-## 2. Architectural components
+The core does not need to know whether an event is written to a terminal, a file, or a custom destination.
 
-### Public API
+MyLogger supports synchronous and asynchronous dispatch. Both paths use the same event and handler abstractions.
+
+## 2. Architectural overview
+
+```text
+Application
+    |
+    v
+Logger API
+    |
+    v
+DefaultLogger
+    |
+    | Creates LogEvent
+    v
+LogPipeline
+    |
+    +-----------------------------+
+    |                             |
+    v                             v
+SynchronousLogPipeline       AsyncLogPipeline
+    |                             |
+    |                             v
+    |                       Bounded event queue
+    |                             |
+    |                             v
+    |                       Worker thread
+    |                             |
+    +--------------+--------------+
+                   |
+                   v
+             LogHandlers
+                   |
+          +--------+--------+
+          |        |        |
+          v        v        v
+        Console   File   Custom
+        output   output  destination
+```
+
+## 3. Public API
 
 Package: `com.mfalme1k0.logger.api`
 
 The public API is the entry point for application developers.
 
-#### Logger
+### Logger
 
 `Logger` exposes severity-specific logging methods:
 
@@ -30,165 +69,233 @@ The public API is the entry point for application developers.
 - `warn`
 - `error`
 
-Each method accepts a message and an overload that accepts a `Throwable`.
+The API supports parameterized messages, optional exceptions, and lazy message suppliers.
 
-The interface does not expose concrete handler or pipeline
-implementations.
+The interface does not expose concrete handler or pipeline implementations.
 
-#### DefaultLogger
+### DefaultLogger
 
 `DefaultLogger` implements `Logger`.
 
-Its responsibilities are:
+Its responsibilities include:
 
-- Retain the logger name.
-- Create a `LogEvent` for each logging call.
-- Capture the current timestamp.
-- Capture the calling thread name.
-- Delegate publication to `SynchronousLogPipeline`.
+- Retaining the logger name.
+- Creating a `LogEvent` for each accepted logging call.
+- Capturing the event timestamp and calling thread.
+- Incorporating diagnostic context and markers.
+- Delegating event publication to the configured pipeline.
 
-It does not perform output I/O or manage handler resources.
+The logger does not perform destination-specific output I/O.
 
-#### LoggerFactory
+### LoggerFactory
 
-`LoggerFactory` assembles logger instances.
+`LoggerFactory` assembles logger instances and their supporting infrastructure.
 
-It exposes two construction paths:
+The main construction paths include:
 
-- `create(...)` returns a `Logger`.
-- `createContext(...)` returns a `LoggerContext`.
+- `create(...)` for a logger.
+- `createContext(...)` for a synchronous logging context.
+- `createAsync(...)` for asynchronous logger construction.
+- `createAsyncContext(...)` for an asynchronous logging context.
 
-Both paths construct a synchronous pipeline using the supplied threshold
-and initial handler list.
+The context-oriented paths expose runtime management and lifecycle operations.
 
-The factory does not own or close the supplied handlers.
+### LoggerContext
 
-#### LoggerContext
+`LoggerContext` provides access to a logger and its associated pipeline.
 
-`LoggerContext` exposes the logger and runtime handler management.
+Its responsibilities include:
 
-Its responsibilities are:
+- Returning the root logger.
+- Creating or retrieving named loggers.
+- Registering and removing handlers.
+- Reading and changing the active threshold.
+- Flushing registered handlers.
+- Coordinating shutdown.
+- Optionally registering a JVM shutdown hook.
 
-- Provide access to the associated `Logger`.
-- Register a handler using `addHandler`.
-- Remove a handler using `removeHandler`.
+The context is the application-facing lifecycle boundary for a configured logging instance.
 
-It delegates registry operations to the associated pipeline. It is not
-currently a general application lifecycle or shutdown framework.
+Closing a context is a lifecycle operation: it stops further logging, coordinates pipeline shutdown, and closes the handlers still registered with it. Removed handlers are not automatically closed by the context.
 
-### Core
+Applications should therefore manage the lifecycle of handlers they remove.
 
-Package: `com.mfalme1k0.logger.core`
+## 4. Event model
 
-The core contains the logging domain and event-processing logic.
+Package: `com.mfalme1k0.logger.core.event`
 
-#### LogLevel
+### LogEvent
 
-Package: `core.level`
+`LogEvent` is an immutable Java record representing a logging event.
 
-Defines the supported severity levels:
+The event captures the information required by the dispatch and formatting layers, including:
 
-- TRACE
-- DEBUG
-- INFO
-- WARN
-- ERROR
-- OFF
+- Timestamp.
+- Severity level.
+- Logger name.
+- Message.
+- Optional throwable.
+- Calling thread name.
+- Diagnostic context (MDC).
+- Markers.
 
-Each level has an explicit severity value. `OFF` represents a disabled
-threshold, not an event severity.
+The event creator supplies environmental information such as timestamp and thread name. This keeps the event model straightforward to test.
 
-The `allows` method determines whether an event level meets a configured
-threshold.
+The record is structurally immutable. Its optional `Throwable` reference is not deeply immutable.
 
-#### LogEvent
+Diagnostic context and marker information are captured as event data so that asynchronous processing does not depend on the originating thread's later context state.
 
-Package: `core.event`
+## 5. Dispatch pipelines
 
-An immutable Java record representing a logging event.
+Package: `com.mfalme1k0.logger.core.pipeline`
 
-Its fields are:
+`LogPipeline` defines the common contract used by synchronous and asynchronous dispatch.
 
-- `timestamp`
-- `level`
-- `loggerName`
-- `message`
-- `throwable`
-- `threadName`
+The pipeline is responsible for threshold evaluation, handler coordination, runtime handler management, and lifecycle operations.
 
-The timestamp and thread name are supplied by the event creator. This
-keeps event construction deterministic and testable.
+### SynchronousLogPipeline
 
-The record prevents reassignment of its component references. It does not
-deep-copy the referenced `Throwable`.
+The synchronous pipeline dispatches accepted events on the publishing thread.
 
-#### SynchronousLogPipeline
-
-Package: `core.pipeline`
-
-The synchronous pipeline is responsible for:
+Its responsibilities include:
 
 - Applying the configured severity threshold.
-- Dispatching accepted events to registered handlers.
 - Maintaining the handler registry.
-- Supporting runtime handler registration and removal.
+- Dispatching accepted events to registered handlers.
+- Supporting runtime registration and removal.
+- Coordinating flushing and closure.
 
-The pipeline uses a `CopyOnWriteArrayList` for its handler registry.
-This allows publication to iterate over a stable snapshot while
-registration and removal take place concurrently.
+The handler registry uses `CopyOnWriteArrayList`.
 
-Handler mutations are synchronized so that duplicate detection and
-registration are atomic with respect to other mutations.
+This allows publication to iterate over a stable snapshot while registration and removal take place concurrently.
 
-Handler identity is used for duplicate detection and removal. Two
-different handler instances are distinct even if they compare equal
-through `equals()`.
+Handler mutations are synchronized. Duplicate detection and removal use object identity rather than `equals()`.
 
-Publication is sequential within each invocation and follows the
-handler order in that invocation's snapshot.
+Publication follows the handler order in the snapshot used by that invocation.
 
-A handler removed after a publication has obtained its snapshot may
-still receive that in-progress event. Later publications use a newer
-snapshot.
+The registry's thread-safety does not automatically make handler implementations thread-safe. Concurrent application threads may publish to the same handler concurrently.
 
-The registry's thread-safety does not guarantee that handler
-implementations are thread-safe. Separate application threads may
-publish concurrently and invoke the same handler concurrently.
+Handler failures are isolated so that a failure in one destination does not prevent the remaining handlers from receiving the event.
 
-The current failure policy is fail-fast: an exception from a handler
-propagates to the caller and prevents subsequent handlers in that
-publication from receiving the event.
+### AsyncLogPipeline
 
-### Service Provider Interfaces (SPI)
+The asynchronous pipeline separates event publication from handler execution.
 
-Package: `com.mfalme1k0.logger.spi`
+Its main components are:
 
-The SPI defines contracts that implementations can provide without
-changing the core.
+- A bounded `ArrayBlockingQueue`.
+- A single daemon worker thread.
+- Registered handlers.
+- A configured overflow policy.
 
-#### LogHandler
+The publishing thread submits events to the queue. The worker consumes queued events and dispatches them to handlers.
 
-Package: `spi.handler`
+A single worker preserves queue processing order within the pipeline. This is not a global ordering guarantee across multiple independent pipelines or application threads.
 
-Receives a `LogEvent` through `publish`.
+#### Queue capacity
 
-It also exposes:
+The queue is bounded to control memory consumption and prevent an unbounded backlog when output destinations cannot keep up with incoming events.
 
-- `flush()` for flushing buffered output.
-- `close()` for handler shutdown.
+Applications select the queue capacity during construction.
 
-The current default `close()` implementation invokes `flush()`.
+#### Overflow policies
 
-Concrete handlers are responsible for their own resource management
-and concurrency guarantees.
+`OverflowPolicy` defines behaviour when the queue is full:
 
-The pipeline and context do not automatically close handlers.
+- `BLOCK` — the publishing thread waits for queue capacity.
+- `DROP` — the event is discarded instead of waiting.
 
-#### LogFormatter
+Dropped-event accounting and reporting provide visibility into events discarded because of queue saturation.
 
-Package: `spi.formatter`
+These policies represent a throughput and backpressure trade-off. Neither makes asynchronous logging durable.
 
-Defines a single operation:
+#### Flush
+
+A flush coordinates with queued work so that pending events are processed before the registered handlers are flushed.
+
+Applications should call flush at appropriate lifecycle boundaries when they need to wait for buffered output.
+
+#### Close
+
+Closing the asynchronous pipeline stops further publication, drains remaining queued work, closes registered handlers, and joins the worker.
+
+Applications should close contexts explicitly rather than relying exclusively on JVM shutdown behaviour.
+
+## 6. Filtering and runtime management
+
+### Severity threshold
+
+The configured threshold determines the minimum severity accepted by the pipeline.
+
+The threshold can be changed at runtime through `LoggerContext`.
+
+`LogLevel.OFF` disables logging.
+
+### LevelFilterHandler
+
+`LevelFilterHandler` wraps another handler and applies a destination-specific minimum severity.
+
+This allows different destinations to receive different subsets of events without creating separate logger pipelines.
+
+### LoggerRegistry
+
+`LoggerRegistry` provides named loggers that share the same configured pipeline.
+
+For example, an application can use:
+
+- `application.db`
+- `application.http`
+- `application.service`
+
+These names distinguish event sources without requiring independent handler configurations.
+
+### Lazy messages
+
+The API supports `Supplier<String>` messages.
+
+A supplier can avoid expensive message construction when its corresponding severity is disabled by the active threshold.
+
+## 7. Diagnostic context and markers
+
+### MDC
+
+MDC provides thread-local diagnostic context.
+
+Applications can attach contextual values such as request identifiers or user-defined correlation values.
+
+The context is captured into each event when it is created. This allows the event to retain its originating context when processed asynchronously.
+
+### Markers
+
+Markers provide additional event labels.
+
+They are maintained as thread-local context and captured onto events. The formatters can include marker information in human-readable and JSON output.
+
+Both MDC and markers are event metadata, not global mutable state shared by the asynchronous worker.
+
+## 8. Handlers and formatters
+
+### LogHandler SPI
+
+Package: `com.mfalme1k0.logger.spi.handler`
+
+`LogHandler` defines the destination contract.
+
+It exposes:
+
+- `publish(LogEvent)` to receive an event.
+- `flush()` to flush buffered output.
+- `close()` to release resources.
+
+Concrete handlers are responsible for their own resource management and concurrency guarantees.
+
+The context coordinates the lifecycle of handlers that remain registered when it is closed.
+
+### LogFormatter SPI
+
+Package: `com.mfalme1k0.logger.spi.formatter`
+
+`LogFormatter` defines:
 
 `String format(LogEvent event)`
 
@@ -202,60 +309,83 @@ Package: `com.mfalme1k0.logger.handlers`
 
 Writes formatted events to an injected `PrintStream`.
 
-The stream is externally owned. Closing the handler flushes the stream
-but does not close it.
+The stream is externally owned. Closing the handler flushes the stream but does not close it.
 
 #### FileLogHandler
 
 Writes formatted events to a UTF-8 file using append mode.
 
-It creates missing parent directories and owns its writer. Its
-publication, flushing and closing operations are synchronized.
+It creates missing parent directories and owns its writer. Its publication, flushing, and closing operations are synchronized.
 
 I/O failures are exposed through `LogFileException`.
 
-Custom handlers can implement `LogHandler` without modifying the core.
+#### RollingFileLogHandler
 
-### Formatters
+Provides size-based file rotation with numbered archives.
+
+It allows applications to limit the size of an active log file while retaining previous output files.
+
+#### RateLimitHandler
+
+Wraps a handler and limits the number of events passed through during a configured time window.
+
+This is useful when an application needs to limit repetitive output.
+
+### Built-in formatters
 
 Package: `com.mfalme1k0.logger.formatters`
 
 #### DefaultLogFormatter
 
-Formats the timestamp, severity, thread name, logger name and message.
-When an event has a `Throwable`, its stack trace is appended.
+Produces human-readable output containing event metadata and the message. Throwable information is included when present.
 
-### Internal infrastructure
+#### JsonLogFormatter
 
-Package: `com.mfalme1k0.logger.internal`
+Produces JSON Lines output, with one structured JSON record per event.
 
-Reserved for implementation details that should not become part of the
-public API without a clear use case. Asynchronous dispatch, queue
-management, and lifecycle coordination are implemented in
-`core.pipeline` (`AsyncLogPipeline`, `SynchronousLogPipeline`) rather
-than under `internal` for discoverability during early development.
+This format is suitable for downstream log processing and aggregation.
 
-## 3. Synchronous event flow
+## 9. SLF4J integration
 
-```text
-Application
-    |
-    v
-Logger
-    |
-    | Creates LogEvent
-    v
-SynchronousLogPipeline
-    |
-    | Applies severity threshold
-    | Obtains handler iteration snapshot
-    v
-Registered LogHandlers
-    |
-    +-------------------+-------------------+
-    |                   |                   |
-    v                   v                   v
-Console handler    File handler       Custom handler
-    |                   |                   |
-    v                   v                   v
-Console output      File output       Custom destination
+MyLogger provides an SLF4J 2.x service-provider integration.
+
+The provider allows applications and libraries that use the SLF4J API to route logging calls through a configured MyLogger context.
+
+`LoggingSystem` provides the initialization entry point.
+
+SLF4J MDC operations are bridged to MyLogger's diagnostic context.
+
+The integration allows MyLogger to serve as the logging implementation for an application without requiring every dependency to use the MyLogger-specific API directly.
+
+## 10. Lifecycle and resource ownership
+
+Resource ownership is explicit.
+
+- The console handler does not own its injected `PrintStream`.
+- The file handler owns its file writer.
+- A context coordinates the lifecycle of handlers registered with its pipeline.
+- Removing a handler does not automatically close it.
+- Applications remain responsible for handlers they remove.
+- Context closure is the normal coordinated shutdown boundary.
+
+A JVM shutdown hook is available as a best-effort cleanup mechanism. It should complement, not replace, explicit lifecycle management.
+
+## 11. Extension points
+
+Applications can extend MyLogger through:
+
+- Custom `LogHandler` implementations.
+- Custom `LogFormatter` implementations.
+- Handler wrappers that implement filtering or other destination policies.
+
+The separation between event creation, dispatch, formatting, and output is intended to make these extensions possible without modifying the public logging API.
+
+## 12. Current boundaries
+
+MyLogger is currently a single Maven artifact targeting Java 21.
+
+The project does not currently include a database persistence handler.
+
+Asynchronous dispatch is in-process and is not a durable message queue. Events may be lost under process failure, and events selected for dropping under queue saturation are intentionally discarded.
+
+The project is pre-1.0. Public API and internal design may evolve as reliability testing and practical usage reveal additional requirements.

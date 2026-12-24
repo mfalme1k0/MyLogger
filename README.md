@@ -1,80 +1,63 @@
 # MyLogger
 
-A lightweight, extensible Java logging library built around immutable log
-events, a small public API, and pluggable output handlers.
+A modular Java logging library built around immutable log events, pluggable handlers, and interchangeable synchronous and asynchronous dispatch pipelines.
 
-The library separates logging API usage, event processing, formatting and
-output destinations. It supports both synchronous and asynchronous dispatch
-to multiple handlers, runtime handler registration, coordinated lifecycle
-management, parameterized messages, mapped diagnostic context (MDC), and
-optional JSON formatting.
+MyLogger separates the logging API from event processing, formatting, and output. Applications can send the same event stream to console, files, rolling files, or custom destinations, while controlling thresholds, context, and handler registration at runtime.
 
-> **Development status:** Core synchronous and asynchronous pipelines,
-> public API, logger factory, built-in console and file handlers, runtime
-> handler registration, lifecycle management, parameterized logging, MDC,
-> and JSON formatting are implemented and tested. Suitable for evaluation
-> and non-critical workloads. API may still evolve before a 1.0 release.
+> **Status: 0.3.0-SNAPSHOT**
+>
+> The core logging API, synchronous and asynchronous pipelines, built-in handlers and formatters, runtime controls, and SLF4J 2.x integration are implemented. The project is still pre-1.0: APIs may change, and it should be evaluated against your application's reliability and performance requirements before production adoption.
 
-## Project goals
+## Features
 
-* Provide a simple logging API for Java applications.
-* Support TRACE, DEBUG, INFO, WARN and ERROR severity levels.
-* Separate event creation, filtering, formatting and output.
-* Support multiple output destinations through pluggable handlers.
-* Provide built-in console and file handlers.
-* Allow applications to register and remove handlers at runtime.
-* Support custom handlers and formatters.
-* Support asynchronous logging with bounded queuing and explicit overflow policy.
-* Support parameterized messages and diagnostic context (MDC).
-* Keep optional persistence integrations separate from the core.
+- **Severity levels:** TRACE, DEBUG, INFO, WARN, ERROR, and OFF.
+- **Immutable events:** timestamped events carry logger, thread, message, throwable, MDC context, and marker information.
+- **Pluggable output:** handler and formatter SPIs keep destinations separate from the logging API.
+- **Built-in handlers:** console, file, and size-based rolling-file output.
+- **Synchronous and asynchronous dispatch:** bounded asynchronous queue with BLOCK and DROP overflow policies.
+- **Lifecycle controls:** flush, close, queue draining, and an optional JVM shutdown hook.
+- **Runtime management:** register/remove handlers and change the logging threshold.
+- **Named loggers and filtering:** share a pipeline across logger names and apply per-handler level filters.
+- **Efficient message creation:** parameterized messages and lazy `Supplier<String>` messages.
+- **Diagnostic context:** thread-local MDC and markers are captured with each event.
+- **Formatting:** human-readable output and JSON Lines.
+- **Rate limiting:** limit the rate of events sent through a handler.
+- **SLF4J 2.x integration:** route SLF4J calls through MyLogger.
 
-## Technology
+## Requirements
 
-| Component     | Technology          |
-|---------------|---------------------|
-| Language      | Java 21             |
-| Build system  | Apache Maven        |
-| Testing       | JUnit Jupiter 5     |
-| Packaging     | Maven JAR           |
+- JDK 21 or newer
+- Apache Maven
 
-## Current implementation
+## Quick start
 
-| Component                              | Status      |
-|----------------------------------------|-------------|
-| LogLevel                               | Implemented |
-| LogEvent (+ MDC context)               | Implemented |
-| LogHandler SPI                         | Implemented |
-| LogFormatter SPI                       | Implemented |
-| DefaultLogFormatter                    | Implemented |
-| JsonLogFormatter                       | Implemented |
-| ConsoleLogHandler                      | Implemented |
-| FileLogHandler                         | Implemented |
-| Public Logger API                      | Implemented |
-| Parameterized `{}` messages            | Implemented |
-| MDC (thread-local context)             | Implemented |
-| DefaultLogger                          | Implemented |
-| LoggerFactory (sync + async)           | Implemented |
-| LoggerContext (flush / close)          | Implemented |
-| LogPipeline abstraction                | Implemented |
-| SynchronousLogPipeline                 | Implemented |
-| AsyncLogPipeline                       | Implemented |
-| OverflowPolicy (BLOCK / DROP)          | Implemented |
-| Runtime handler registration/removal   | Implemented |
-| Coordinated lifecycle management       | Implemented |
-| Runtime threshold changes               | Implemented |
-| RollingFileLogHandler                    | Implemented |
-| LevelFilterHandler                       | Implemented |
-| Named LoggerRegistry                     | Implemented |
-| Lazy Supplier messages                   | Implemented |
-| Markers (thread-local)                   | Implemented |
-| RateLimitHandler                         | Implemented |
-| Injectable Clock                         | Implemented |
-| JVM shutdown hook helper                 | Implemented |
-| LoggingSystem bootstrap                  | Implemented |
-| SLF4J 2.x bridge                         | Implemented |
-| Database persistence handler           | Not started |
+```bash
+git clone https://github.com/mfalme1k0/MyLogger.git
+cd MyLogger
+mvn clean verify
+```
 
-## Basic usage (synchronous)
+The project currently builds as a Maven JAR. It is versioned `0.3.0-SNAPSHOT`; do not assume that this snapshot is available from Maven Central.
+
+To install it into your local Maven repository:
+
+```bash
+mvn install
+```
+
+Then add:
+
+```xml
+<dependency>
+    <groupId>com.mfalme1k0</groupId>
+    <artifactId>custom-logger</artifactId>
+    <version>0.3.0-SNAPSHOT</version>
+</dependency>
+```
+
+## Usage
+
+### Synchronous logging
 
 ```java
 LogFormatter formatter = new DefaultLogFormatter();
@@ -101,118 +84,121 @@ try (LoggerContext context = LoggerFactory.createContext(
 }
 ```
 
-## JSON / structured output
+### Asynchronous logging
 
 ```java
-LogHandler jsonFile = new FileLogHandler(
-        Path.of("logs/app.jsonl"),
-        new JsonLogFormatter()
-);
-
-Logger logger = LoggerFactory.create("service", LogLevel.INFO, List.of(jsonFile));
-logger.info("cache hit key={}", key);
-```
-
-## Asynchronous usage
-
-```java
-LoggerContext context = LoggerFactory.createAsyncContext(
+try (LoggerContext context = LoggerFactory.createAsyncContext(
         "application",
         LogLevel.DEBUG,
         List.of(consoleHandler, fileHandler),
         2048,
         OverflowPolicy.BLOCK
-);
-
-Logger logger = context.logger();
-logger.debug("cache miss for key={}", key);
-context.flush();
-context.close();
+)) {
+    Logger logger = context.logger();
+    logger.debug("cache miss for key={}", key);
+    context.flush();
+}
 ```
 
+The asynchronous pipeline uses a bounded queue. `BLOCK` applies backpressure when full; `DROP` discards events instead of waiting. Async logging is not durable message storage.
 
-## Runtime threshold and rolling files
+### JSON Lines
 
 ```java
-LoggerContext context = LoggerFactory.createContext(
-        "application", LogLevel.INFO, List.of(consoleHandler));
-
-context.setThreshold(LogLevel.DEBUG); // hot-change verbosity
-
-LogHandler rolling = new RollingFileLogHandler(
-        Path.of("logs/app.log"),
-        new DefaultLogFormatter(),
-        5_000_000 // roll after ~5 MiB
+LogHandler jsonFile = new FileLogHandler(
+        Path.of("logs/application.jsonl"),
+        new JsonLogFormatter()
 );
-context.addHandler(rolling);
+
+Logger logger = LoggerFactory.create(
+        "service",
+        LogLevel.INFO,
+        List.of(jsonFile)
+);
+
+logger.info("cache hit key={}", key);
 ```
 
-
-## Named loggers and per-handler filters
+### Runtime controls and named loggers
 
 ```java
 try (LoggerContext context = LoggerFactory.createContext(
-        "application", LogLevel.DEBUG, List.of(
-                new LevelFilterHandler(consoleHandler, LogLevel.WARN),
-                fileHandler
-        ))) {
-    Logger db = context.getLogger("app.db");
-    Logger http = context.getLogger("app.http");
+        "application", LogLevel.INFO, List.of(consoleHandler))) {
+
+    context.setThreshold(LogLevel.DEBUG);
+    context.addHandler(fileHandler);
+
+    Logger db = context.getLogger("application.db");
+    Logger http = context.getLogger("application.http");
+
     db.info("query took {}ms", 12);
     http.warn("slow response");
 
-    // Lazy: supplier runs only if INFO is enabled
     db.info(() -> "plan=" + expensiveExplain());
 }
 ```
 
-
-## Markers, rate limits, shutdown
-
-```java
-Markers.add("AUDIT");
-logger.info("sensitive operation");
-Markers.clear();
-
-LogHandler limited = new RateLimitHandler(consoleHandler, 100); // max 100/sec
-
-context.registerShutdownHook(); // flush+close on JVM exit
-```
-
-
-## SLF4J integration
-
-MyLogger registers as an SLF4J 2.x service provider. Initialize once at startup:
+### SLF4J 2.x
 
 ```java
-LoggerContext context = com.mfalme1k0.logger.api.LoggerFactory.createContext(
-        "root", LogLevel.INFO, List.of(consoleHandler, fileHandler));
+LoggerContext context = LoggerFactory.createContext(
+        "application",
+        LogLevel.INFO,
+        List.of(consoleHandler, fileHandler)
+);
+
 LoggingSystem.initialize(context);
 context.registerShutdownHook();
 
-// Any library using SLF4J now routes here:
-org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MyService.class);
+org.slf4j.Logger log =
+        org.slf4j.LoggerFactory.getLogger(MyService.class);
+
 log.info("order {} paid", orderId);
 ```
 
-SLF4J MDC maps to MyLogger MDC. Add `slf4j-api` on the application classpath
-(declared by this project as a dependency).
+SLF4J MDC is bridged to MyLogger's diagnostic context.
+
+## Architecture
+
+```text
+Application
+    |
+    v
+Logger API
+    |
+    v
+Immutable LogEvent
+    |
+    v
+Sync / Async Pipeline
+    |
+    +------> Console handler
+    +------> File handler
+    +------> Rolling file handler
+    +------> Custom handlers
+```
+
+The handler and formatter extension points allow custom destinations and output formats without changing the core logging API.
 
 ## Building and testing
 
 ```bash
-mvn test
-mvn package
+mvn clean verify
 ```
-
-Requires JDK 21+.
 
 ## Documentation
 
-* [Architecture](docs/ARCHITECTURE.md)
-* [Design decisions](docs/DESIGN-DECISIONS.md)
-* [Roadmap](docs/ROADMAP.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Design decisions](docs/DESIGN-DECISIONS.md)
+- [Roadmap](docs/ROADMAP.md)
+
+## Current limitations
+
+- The project is pre-1.0 and its public API may evolve.
+- No database persistence handler is included.
+- Async dispatch is in-process logging, not a durable queue or delivery guarantee.
+- Benchmark results and performance claims are not published yet.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

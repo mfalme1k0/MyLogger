@@ -1,7 +1,8 @@
 # Roadmap
 
 This roadmap distinguishes implemented functionality from planned work.
-A stage is complete when its implementation and tests have been committed.
+
+A stage is considered complete when its implementation and associated tests have been committed. Planned work is not a commitment to a particular release date.
 
 ## Stage 0 — Project foundation
 
@@ -71,7 +72,7 @@ Concrete handler lifecycle behaviour is covered separately.
 - Support append and file creation.
 - Create missing parent directories.
 - Use UTF-8 output.
-- Flush after each publish so crashes do not lose recent events.
+- Flush after each publish.
 - Test publication, flushing, closure and invalid lifecycle operations.
 - Introduce `LogFileException` for I/O failures.
 
@@ -108,18 +109,16 @@ Concrete handler lifecycle behaviour is covered separately.
 - Capture calling thread names.
 - Construct `LogEvent` instances.
 - Delegate event delivery to the pipeline abstraction.
-- Test all severity methods and Throwable overloads.
+- Test severity methods and Throwable overloads.
 
 ## Stage 10 — Logger assembly and runtime handler management
 
 **Status: Complete**
 
 - Implement `LoggerFactory.create()` for constructing a logger.
-- Implement `LoggerFactory.createContext()` for constructing a
-  runtime-manageable logging context.
+- Implement `LoggerFactory.createContext()` for constructing a runtime-manageable logging context.
 - Implement `LoggerContext.logger()`.
-- Support runtime handler registration.
-- Support runtime handler removal.
+- Support runtime handler registration and removal.
 - Reject duplicate registration of the same handler instance.
 - Use identity-based removal.
 - Define behaviour for absent handlers and null arguments.
@@ -130,86 +129,114 @@ Concrete handler lifecycle behaviour is covered separately.
 
 **Status: Complete**
 
-- Introduce `LogPipeline` as the shared contract for sync and async paths.
-- Context-level `flush()` reaches every registered handler.
-- Context-level `close()` closes currently registered handlers and stops logging.
-- Logging and registration after shutdown are no-ops / rejected.
+- Introduce `LogPipeline` as the shared contract for synchronous and asynchronous paths.
+- Context-level `flush()` coordinates handler flushing.
+- Context-level `close()` stops logging and closes currently registered handlers.
+- Logging and registration after shutdown are no-ops or rejected according to the operation.
 - Removed handlers are not closed by the context.
 - Close is idempotent and continues when individual handlers fail to close.
-- Concurrent logging during close never throws into application threads.
-- End-to-end coverage of flush, close, and race conditions.
+- Cover flush, close and concurrency behaviour with tests.
 
 ## Stage 12 — Asynchronous dispatcher
 
 **Status: Complete**
 
-- `AsyncLogPipeline` with bounded `ArrayBlockingQueue`.
-- Single daemon worker thread preserves per-pipeline ordering.
-- `OverflowPolicy.BLOCK` and `OverflowPolicy.DROP` for queue saturation.
-- Dropped-event accounting and stderr reporting.
-- Flush waits for queue drain then flushes handlers.
-- Close drains remaining work, closes handlers, and joins the worker.
-- `LoggerFactory.createAsync` / `createAsyncContext` entry points.
-- Unit tests for ordering, drop policy, drain-on-close, and handler isolation.
+- Implement `AsyncLogPipeline` with a bounded `ArrayBlockingQueue`.
+- Use a single daemon worker thread for queue consumption.
+- Implement `OverflowPolicy.BLOCK` and `OverflowPolicy.DROP`.
+- Add dropped-event accounting and reporting.
+- Coordinate flush with queue processing and handler flushing.
+- Drain remaining work during close.
+- Close handlers and join the worker.
+- Add asynchronous factory and context construction paths.
+- Test ordering, drop policy, drain-on-close and handler isolation.
 
-## Stage 13 — Structured extras
+## Stage 13 — Structured logging features
 
 **Status: Complete**
 
-- Parameterized message API with `{}` placeholders on every severity.
-- Last-argument `Throwable` extraction from varargs patterns.
-- Thread-local `MDC` with immutable snapshots on each `LogEvent`.
-- `DefaultLogFormatter` renders non-empty context as `{k=v, ...}`.
-- `JsonLogFormatter` emits JSON Lines suitable for aggregators.
-- Level-gate skips formatting when the event would be filtered.
+- Parameterized message API with `{}` placeholders.
+- Last-argument Throwable extraction from supported varargs patterns.
+- Thread-local MDC with snapshots on each `LogEvent`.
+- Human-readable rendering of non-empty context.
+- `JsonLogFormatter` for JSON Lines output.
+- Skip formatting when the event is disabled by the threshold.
 
 ## Stage 14 — Runtime control and rolling files
 
 **Status: Complete**
 
-- `LogPipeline.getThreshold` / `setThreshold` with live effect on subsequent events.
-- `LoggerContext` exposes threshold control.
-- `RollingFileLogHandler` size-based rotation with numbered archives.
-- Tests for threshold changes and roll behaviour.
+- `LogPipeline.getThreshold()` and `setThreshold()`.
+- Runtime threshold changes through `LoggerContext`.
+- `RollingFileLogHandler` with size-based rotation and numbered archives.
+- Tests for threshold changes and rolling behaviour.
 
-## Stage 15 — Registry, filters, lazy messages
+## Stage 15 — Registry, filters and lazy messages
 
 **Status: Complete**
 
-- `LoggerRegistry` / `LoggerContext.getLogger(name)` for shared-pipeline named loggers.
+- `LoggerRegistry` and `LoggerContext.getLogger(name)` for named loggers sharing a pipeline.
 - `LevelFilterHandler` for per-destination minimum levels.
 - `Supplier<String>` overloads so expensive messages are skipped when disabled.
-- Version bump toward 0.2.0-SNAPSHOT; source and javadoc jars attached on package.
+- Source and Javadoc JAR packaging.
 
-## Stage 16 — Markers, rate limiting, clock, shutdown
+## Stage 16 — Markers, rate limiting, clock and shutdown
 
 **Status: Complete**
 
 - Thread-local `Markers` snapshotted onto `LogEvent`.
 - Text and JSON formatters render markers.
-- `RateLimitHandler` drops excess events per second window.
-- `DefaultLogger` accepts an injectable `Clock` for tests.
-- `LoggerContext.registerShutdownHook()` for best-effort JVM exit cleanup.
+- `RateLimitHandler` limits events per time window.
+- `DefaultLogger` accepts an injectable `Clock`.
+- `LoggerContext.registerShutdownHook()` provides best-effort JVM exit cleanup.
 
-## Stage 17 — Integration and reliability
+## Stage 17 — SLF4J 2.x integration
 
-**Status: Planned**
+**Status: Complete**
 
-- Expanded multi-handler failure matrix.
-- Queue saturation stress tests under load.
-- JMH performance baselines for sync vs async paths.
-- Additional documentation and usage examples.
-- Module descriptor / JPMS packaging evaluation.
+- Implement SLF4J 2.x service-provider integration.
+- Route SLF4J API calls through the configured MyLogger context.
+- Bridge SLF4J MDC to MyLogger diagnostic context.
+- Provide `LoggingSystem` initialization.
+
+## Stage 18 — Reliability and performance validation
+
+**Status: In progress / Planned**
+
+Areas for further work:
+
+- Expand the multi-handler failure test matrix.
+- Add queue saturation stress tests under sustained load.
+- Evaluate concurrent publication and shutdown under load.
+- Establish JMH performance baselines for synchronous and asynchronous paths.
+- Measure the costs of formatting, MDC, markers and handler combinations.
+- Document benchmark methodology and results.
+- Evaluate module descriptors and JPMS packaging.
+
+These tasks improve confidence in the implementation; they should not be interpreted as evidence that existing features are unimplemented.
 
 ## Future possibilities
 
-These are not commitments for the initial implementation:
+The following are exploratory ideas, not commitments for the next release:
 
-- SQLite persistence adapter.
-- Runtime configuration of thresholds and formatters.
-- Additional external destinations (syslog, HTTP).
-- SLF4J bridge module.
-- Marker / key-value structured argument API beyond string formatting.
+- SQLite or other database persistence adapters.
+- External destinations such as syslog or HTTP.
+- Runtime configuration of formatters and handlers.
+- Additional structured key-value argument APIs.
+- Separate Maven modules if independent dependency management becomes necessary.
 
-New features should be justified by actual requirements rather than
-introduced pre-emptively.
+New features should be justified by actual requirements rather than introduced pre-emptively.
+
+## Release direction
+
+The current implementation is versioned `0.3.0-SNAPSHOT`.
+
+Before a stable 1.0 release, priorities should be:
+
+1. Strengthen reliability and concurrency validation.
+2. Establish reproducible performance baselines.
+3. Review public API consistency and lifecycle contracts.
+4. Improve contributor and consumer documentation.
+5. Define compatibility and release policies.
+
+A stable release should reflect demonstrated behaviour and documented guarantees, not simply the completion of a feature checklist.

@@ -1,38 +1,34 @@
 # Design Decisions
 
-This document records architectural decisions and their rationale.
-Implementation behaviour should also be verified by tests.
+This document records important architectural decisions and their rationale.
+
+It describes the intended design and current implementation boundaries. Implementation behaviour should also be verified by the test suite.
 
 ## 1. Java 21 baseline
 
 **Decision:** Target Java 21.
 
-**Rationale:** Establish a modern LTS Java baseline while keeping the
-library compatible with Java 21 consumers.
+**Rationale:** Establish a modern LTS Java baseline while keeping the library compatible with Java 21 consumers.
 
 The Maven compiler uses `--release 21`.
 
 ## 2. Maven build
 
-**Decision:** Use Maven for dependency management, compilation, testing
-and packaging.
+**Decision:** Use Maven for dependency management, compilation, testing, and packaging.
 
-**Rationale:** A conventional build system makes the project easy to
-build and consume in Java environments.
+**Rationale:** A conventional build system makes the project straightforward to build and consume in Java environments.
 
 ## 3. JUnit Jupiter
 
 **Decision:** Use JUnit 5 (Jupiter).
 
-**Rationale:** Keep a single test framework and avoid unnecessary test
-dependencies.
+**Rationale:** Keep a single test framework and avoid unnecessary test dependencies.
 
 ## 4. Explicit severity values
 
 **Decision:** Give each `LogLevel` an explicit severity value.
 
-**Rationale:** Filtering should depend on defined severity semantics,
-not incidental enum ordering.
+**Rationale:** Filtering should depend on defined severity semantics, not incidental enum ordering.
 
 `OFF` is a threshold that disables logging. It is not a valid event level.
 
@@ -40,176 +36,245 @@ not incidental enum ordering.
 
 **Decision:** Represent log events using a Java record.
 
-**Rationale:** Events should be straightforward to construct, inspect,
-pass between components and test.
+**Rationale:** Events should be straightforward to construct, inspect, pass between components, and test.
 
-The event creator supplies the timestamp and thread name. This keeps
-environmental lookups outside the event model.
+The event creator supplies the timestamp and thread name. Diagnostic context and markers are captured into the event so that later processing does not depend on mutable thread-local state.
 
-The record is structurally immutable, but its optional Throwable
-reference is not deeply immutable.
+The record is structurally immutable, but its optional `Throwable` reference is not deeply immutable.
 
 ## 6. Handler SPI
 
-**Decision:** Define a small `LogHandler` interface with `publish`,
-`flush` and `close`.
+**Decision:** Define a small `LogHandler` interface with `publish`, `flush`, and `close`.
 
-**Rationale:** Output destinations need a common contract without
-requiring the core to depend on concrete implementations.
+**Rationale:** Output destinations need a common contract without requiring the core to depend on concrete implementations.
 
-The interface provides default no-op flushing and a default close
-operation that invokes `flush()`.
-
-Concrete handlers remain responsible for their own resource management.
+Concrete handlers remain responsible for their own resource management and concurrency guarantees.
 
 ## 7. Formatter SPI
 
-**Decision:** Define a `LogFormatter` interface with one
-`format(LogEvent)` operation.
+**Decision:** Define a `LogFormatter` interface with one `format(LogEvent)` operation.
 
-**Rationale:** Formatting should remain independent of output I/O and
-destination management.
+**Rationale:** Formatting should remain independent of output I/O and destination management.
 
-Different formatter implementations can provide human-readable,
-structured or custom output.
+Different formatter implementations can provide human-readable, structured, or custom output.
 
 ## 8. One initial Maven artifact
 
-**Decision:** Begin with one Maven artifact rather than splitting the
-project into multiple modules.
+**Decision:** Keep the project in one Maven artifact rather than splitting it into multiple modules.
 
-**Rationale:** The current implementation is small. Module boundaries
-should be introduced when independent distribution or dependency
-isolation justifies them.
+**Rationale:** The current implementation is small enough to maintain as one artifact. Module boundaries should be introduced when independent distribution or dependency isolation justifies them.
 
-Optional persistence integrations can be separated later.
+The SLF4J integration currently ships with the same artifact. A separate integration module can be considered if dependency isolation becomes a practical requirement.
 
 ## 9. Test-driven development
 
 **Decision:** Use RED-GREEN-REFACTOR as the normal implementation workflow.
 
-**Rationale:** Tests should establish behaviour before production code
-is written. This is especially important for event delivery,
-concurrency, error handling and resource lifecycle behaviour.
+**Rationale:** Tests should establish behaviour before production code is written. This is especially important for event delivery, concurrency, error handling, and resource lifecycle behaviour.
 
-## 10. Asynchronous delivery direction
+The test suite is the executable specification for implementation behaviour.
 
-**Decision:** Asynchronous logging is part of the intended feature set,
-but follows the synchronous foundation.
+## 10. Synchronous dispatch as the foundation
 
-**Current design direction:** A bounded queue and a single worker are
-the starting point for preserving order and controlling resource use.
+**Decision:** Implement synchronous dispatch before asynchronous dispatch.
 
-Queue saturation, failure handling, flushing and shutdown guarantees
-must be validated through tests before the design is final.
+**Rationale:** A synchronous pipeline provides a simpler baseline for defining event delivery, threshold evaluation, handler ordering, and resource behaviour.
 
-This does not imply crash-durable asynchronous logging.
+Asynchronous dispatch can then reuse the same event and handler abstractions while introducing queueing and worker lifecycle concerns.
 
-## 11. Synchronous pipeline ownership
+## 11. Shared pipeline contract
 
-**Decision:** Keep `SynchronousLogPipeline` responsible for threshold
-filtering and sequential handler dispatch.
+**Decision:** Define `LogPipeline` as the common contract for synchronous and asynchronous dispatch.
 
-**Rationale:** The logger should create events, while the pipeline
-coordinates their delivery. This keeps the public API independent of
-handler implementations.
+**Rationale:** The logger and context should not need to depend on a particular dispatch implementation.
 
-The pipeline takes an immutable snapshot of the supplied handler list.
-This prevents later changes to the caller's list from changing the
-pipeline's configured destinations.
+The factory can select the pipeline while the public API remains consistent.
 
-The pipeline does not own handler lifecycle.
+## 12. Bounded asynchronous queue
 
-## 12. Fail-fast synchronous dispatch
+**Decision:** Use a bounded `ArrayBlockingQueue` and a single worker thread for asynchronous dispatch.
 
-**Decision:** Propagate handler failures and stop dispatching the current
-event to subsequent handlers.
+**Rationale:** A bounded queue places an explicit limit on queued events and prevents memory consumption from growing without bound when destinations cannot keep up.
 
-**Rationale:** The initial synchronous implementation should not silently
-swallow output failures or introduce an unvalidated error-isolation
-mechanism.
+A single worker provides sequential queue consumption and preserves processing order within one pipeline.
 
-This is the current implementation policy, not necessarily the final
-policy for asynchronous dispatch.
+It does not establish a global ordering guarantee across independent pipelines or concurrent application threads.
 
-## 13. Logger and pipeline separation
+## 13. Explicit asynchronous overflow policy
 
-**Decision:** Keep `DefaultLogger` dependent on the synchronous pipeline
-rather than concrete handlers.
+**Decision:** Provide `BLOCK` and `DROP` overflow policies.
 
-**Rationale:** The logger is responsible for event creation and the
-pipeline is responsible for filtering and dispatch.
+**Rationale:** Queue saturation requires an explicit trade-off.
 
-A future configuration or factory layer can assemble these components
-without changing the consumer-facing `Logger` contract.
+- `BLOCK` applies backpressure to publishing threads.
+- `DROP` avoids waiting but intentionally discards events when capacity is unavailable.
 
-## 14. Handler resource ownership
+Neither policy makes the queue durable. Applications must select the behaviour that best matches their logging requirements.
 
-**Decision:** Concrete handlers manage their own resources. The current
-pipeline does not close handlers.
+Dropped-event accounting and reporting make saturation visible.
 
-**Rationale:** The console handler receives an externally owned stream,
-while the file handler owns its writer. Resource ownership therefore
-belongs with the concrete handler and its caller.
+## 14. Asynchronous lifecycle coordination
 
-Coordinated lifecycle management remains future work.
+**Decision:** Coordinate flush and close through the pipeline and context lifecycle.
 
-## 15. Runtime handler management through LoggerContext
+**Rationale:** A worker thread introduces pending work that must be accounted for during shutdown.
 
-**Decision:** Introduce `LoggerContext` as the public handle for runtime
-handler registration and removal.
+Flush waits for queued work to be processed before flushing handlers. Close drains remaining work, closes registered handlers, and joins the worker.
 
-**Rationale:** Applications may need to enable a destination only after
-a dependent resource has initialized. For example, console and file
-logging can start immediately, while a database handler is registered
-after database initialization succeeds.
+Explicit context closure is preferred over relying only on JVM shutdown hooks.
 
-The existing `Logger` contract remains focused on logging calls.
-`LoggerContext` exposes that logger and provides handler-management
-operations.
+## 15. Runtime threshold control
 
-`LoggerFactory.create()` continues to return a `Logger`.
-`LoggerFactory.createContext()` provides the additional runtime
-management capability.
+**Decision:** Allow the active severity threshold to change at runtime.
 
-The context does not currently coordinate handler shutdown or resource
-ownership.
+**Rationale:** Applications may need to increase or reduce diagnostic output without reconstructing the entire logging configuration.
 
-## 16. Copy-on-write handler registry
+The context exposes threshold changes through the pipeline abstraction.
 
-**Decision:** Use `CopyOnWriteArrayList` for the pipeline's handler
-registry and synchronize handler mutations.
+## 16. Runtime handler management
 
-**Rationale:** Handler registration and removal are expected to be
-infrequent compared with log publication. Copy-on-write storage allows
-publication to iterate over a stable snapshot while handlers are added
-or removed.
+**Decision:** Expose handler registration and removal through `LoggerContext`.
 
-Synchronized mutation operations make duplicate detection and
-registration atomic with respect to other mutations.
+**Rationale:** Applications may need to activate a destination only after a dependent resource has initialized.
 
-Duplicate detection and removal use object identity rather than
-`equals()`. This ensures that removing one handler instance does not
-accidentally remove a different instance that compares equal.
+The public `Logger` interface remains focused on logging calls. The context provides the additional configuration and lifecycle operations.
 
-A handler removed after a publication has obtained its iteration
-snapshot may still receive that in-progress event. Later publications
-use the updated registry.
+## 17. Copy-on-write handler registry
 
-The registry's thread-safety does not guarantee thread-safety of
-handler implementations. Concurrent logging calls may invoke the same
-handler concurrently.
+**Decision:** Use `CopyOnWriteArrayList` for the handler registry and synchronize handler mutations.
 
-## 17. Handler ownership and runtime removal
+**Rationale:** Handler registration and removal are expected to be less frequent than event publication.
 
-**Decision:** Registering or removing a handler does not transfer or
-terminate ownership of its resources.
+Copy-on-write storage allows publication to iterate over a stable snapshot while handlers are added or removed.
 
-**Rationale:** The application constructs and supplies handlers.
-Automatically closing a handler during removal could invalidate a
-resource still used elsewhere by the application.
+Synchronized mutation operations make duplicate detection and registration atomic with respect to other mutations.
 
-The caller remains responsible for flushing and closing handlers when
-appropriate.
+Duplicate detection and removal use object identity rather than `equals()`.
 
-Coordinated lifecycle management is a separate future concern.
+A handler removed after a publication has obtained its snapshot may still receive that in-progress event. Later publications use the updated registry.
+
+The registry's thread-safety does not guarantee thread-safety of handler implementations.
+
+## 18. Handler failure isolation
+
+**Decision:** Isolate handler failures during dispatch.
+
+**Rationale:** A failure in one output destination should not automatically prevent other registered destinations from receiving the same event.
+
+This is particularly important when an application uses multiple destinations with different operational characteristics.
+
+Failure isolation does not guarantee successful output. Applications should still monitor destination health and investigate handler failures.
+
+## 19. Explicit handler ownership
+
+**Decision:** Registering or removing a handler does not silently transfer or terminate ownership of its resources.
+
+**Rationale:** The application constructs and supplies handlers. Automatically closing a handler during removal could invalidate a resource still used elsewhere.
+
+The context coordinates closure of handlers still registered at shutdown. The caller remains responsible for handlers removed before that point.
+
+The console handler also respects the external ownership of its injected output stream.
+
+## 20. Parameterized messages
+
+**Decision:** Support `{}` placeholders and argument-based logging methods.
+
+**Rationale:** Parameterized messages avoid requiring applications to concatenate values before every logging call and provide a consistent logging API.
+
+Throwable extraction from supported varargs calls allows exception information to accompany the formatted message.
+
+## 21. Lazy message suppliers
+
+**Decision:** Support `Supplier<String>` logging methods.
+
+**Rationale:** Some messages require expensive computation. A supplier allows the message to be constructed only when the corresponding severity is enabled.
+
+This avoids unnecessary work for filtered events.
+
+## 22. MDC and event context snapshots
+
+**Decision:** Provide thread-local mapped diagnostic context and capture it into each event.
+
+**Rationale:** Applications need a way to associate request or operation metadata with logging calls.
+
+Capturing a snapshot during event creation ensures asynchronous processing uses the originating call's context rather than the worker thread's context.
+
+## 23. Markers
+
+**Decision:** Provide thread-local markers and capture them into each event.
+
+**Rationale:** Markers allow applications to classify events with additional labels, such as audit-related or security-related activity, without changing the core severity model.
+
+Markers are event metadata and are rendered by the supported formatters.
+
+## 24. JSON Lines formatting
+
+**Decision:** Provide a JSON Lines formatter alongside the human-readable formatter.
+
+**Rationale:** Structured output is useful when logs are consumed by external processing and aggregation tools.
+
+Formatting remains a handler-independent concern. The same event can be rendered differently by different handlers.
+
+## 25. Rolling file output
+
+**Decision:** Provide a size-based rolling file handler.
+
+**Rationale:** Applications writing continuously to a file need a way to limit the size of the active output file and retain earlier files.
+
+Rotation belongs in the handler rather than the logging API or dispatch pipeline.
+
+## 26. Per-handler filtering
+
+**Decision:** Implement level filtering as a handler wrapper.
+
+**Rationale:** A global pipeline threshold is not sufficient when different destinations require different severity levels.
+
+A wrapper can apply a destination-specific threshold while preserving the shared pipeline.
+
+## 27. Named logger registry
+
+**Decision:** Allow named loggers to share a configured pipeline.
+
+**Rationale:** Logger names provide useful source identification for application subsystems without requiring each subsystem to construct independent logging infrastructure.
+
+## 28. Injectable clock
+
+**Decision:** Allow the logger implementation to receive a `Clock`.
+
+**Rationale:** Time-dependent event creation should be deterministic in tests.
+
+An injectable clock makes timestamp behaviour testable without relying on the system clock.
+
+## 29. JVM shutdown hook
+
+**Decision:** Provide an optional context shutdown-hook helper.
+
+**Rationale:** Applications may need best-effort cleanup when the JVM exits.
+
+A shutdown hook is a convenience, not a replacement for explicit resource lifecycle management. Applications should close contexts as part of their normal shutdown process.
+
+## 30. SLF4J 2.x service-provider integration
+
+**Decision:** Integrate with SLF4J 2.x through its service-provider mechanism.
+
+**Rationale:** Many Java libraries use SLF4J rather than a particular logging implementation. Supporting its provider mechanism allows those libraries to route logging through MyLogger without changing their logging calls.
+
+The integration is initialized against a configured MyLogger context. SLF4J MDC is bridged to MyLogger's diagnostic context.
+
+Keeping the integration in the current artifact avoids introducing another module before dependency isolation requires it.
+
+## 31. No database persistence handler yet
+
+**Decision:** Do not introduce database persistence as part of the current core implementation.
+
+**Rationale:** Database logging introduces storage lifecycle, failure, transaction, schema, and backpressure concerns.
+
+It should be developed as a separate integration when there is a concrete use case, rather than increasing the core's responsibilities prematurely.
+
+## 32. Performance claims require measurement
+
+**Decision:** Do not publish performance claims without repeatable benchmarks.
+
+**Rationale:** Synchronous and asynchronous logging have different costs and trade-offs. Queue capacity, handler behaviour, message formatting, and contention can materially change performance.
+
+Benchmarking should use a reproducible workload and compare equivalent configurations before drawing conclusions.
