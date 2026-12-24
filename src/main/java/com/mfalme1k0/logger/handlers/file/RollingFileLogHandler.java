@@ -6,6 +6,7 @@ import com.mfalme1k0.logger.spi.handler.LogHandler;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,6 +56,9 @@ public final class RollingFileLogHandler implements LogHandler {
         ensureOpen();
 
         try {
+            if (writer == null) {
+                openWriter(); // recover from an earlier failed roll
+            }
             String line = formatter.format(event);
             // + line separator length once written
             byte[] encoded = (line + System.lineSeparator())
@@ -76,6 +80,9 @@ public final class RollingFileLogHandler implements LogHandler {
     @Override
     public synchronized void flush() {
         ensureOpen();
+        if (writer == null) {
+            return;
+        }
         try {
             writer.flush();
         } catch (IOException exception) {
@@ -104,13 +111,20 @@ public final class RollingFileLogHandler implements LogHandler {
         writer.close();
         writer = null;
 
-        int index = 1;
-        Path archive;
-        do {
-            archive = archivePath(index++);
-        } while (Files.exists(archive));
+        if (Files.exists(path)) { // may have been removed externally
+            int index = 1;
+            Path archive;
+            do {
+                archive = archivePath(index++);
+            } while (Files.exists(archive));
 
-        Files.move(path, archive, StandardCopyOption.ATOMIC_MOVE);
+            try {
+                Files.move(path, archive, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException exception) {
+                // Keep logging to the current file; the next write retries.
+                System.err.println("[MyLogger] failed to roll " + path + ": " + exception);
+            }
+        }
         openWriter();
     }
 
@@ -129,12 +143,9 @@ public final class RollingFileLogHandler implements LogHandler {
 
     private void openWriter() throws IOException {
         long existing = Files.exists(path) ? Files.size(path) : 0L;
-        this.writer = Files.newBufferedWriter(
-                path,
-                StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.APPEND
-        );
+        this.writer = new BufferedWriter(new OutputStreamWriter(
+                Files.newOutputStream(path, StandardOpenOption.CREATE, StandardOpenOption.APPEND),
+                StandardCharsets.UTF_8));
         this.bytesWritten = existing;
     }
 

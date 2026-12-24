@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -27,22 +29,15 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class AsyncLogPipeline implements LogPipeline {
 
-    private static final LogEvent POISON = new LogEvent(
-            java.time.Instant.EPOCH,
-            LogLevel.ERROR,
-            "__pipeline__",
-            "__poison__",
-            null,
-            "pipeline"
-    );
-
     private volatile LogLevel threshold;
     private final CopyOnWriteArrayList<LogHandler> handlers;
-    private final BlockingQueue<LogEvent> queue;
+    private final BlockingQueue<Object> queue; // LogEvent, or CountDownLatch from flush()
     private final OverflowPolicy overflowPolicy;
     private final Thread worker;
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicLong dropped = new AtomicLong(0);
+    // Callers currently inside publish() or flush(); the worker outlives them.
+    private final AtomicInteger activeCallers = new AtomicInteger();
 
     public AsyncLogPipeline(
             LogLevel threshold,
@@ -116,33 +111,41 @@ public final class AsyncLogPipeline implements LogPipeline {
     public void publish(LogEvent event) {
         Objects.requireNonNull(event, "event");
 
-        if (closed.get()) {
-            return;
-        }
-
-        if (!threshold.allows(event.level())) {
-            return;
-        }
-
-        if (overflowPolicy == OverflowPolicy.BLOCK) {
-            try {
-                while (!closed.get()) {
-                    if (queue.offer(event, 50, TimeUnit.MILLISECONDS)) {
-                        return;
-                    }
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
+        activeCallers.incrementAndGet();
+        try {
+            if (closed.get() || !threshold.allows(event.level())) {
+                return;
             }
-            return;
+            if (!enqueue(event)) {
+                long total = dropped.incrementAndGet();
+                System.err.println(
+                        "[MyLogger] async event not queued; dropped event at level "
+                                + event.level() + " (total dropped=" + total + ")");
+            }
+        } finally {
+            activeCallers.decrementAndGet();
         }
+    }
 
-        if (!queue.offer(event)) {
-            long total = dropped.incrementAndGet();
-            System.err.println(
-                    "[MyLogger] async queue full; dropped event at level "
-                            + event.level() + " (total dropped=" + total + ")");
+    private boolean enqueue(LogEvent event) {
+        // Non-blocking attempt first, so an interrupted caller still logs.
+        if (queue.offer(event)) {
+            return true;
         }
+        // The worker must never wait for space that only it can free.
+        if (overflowPolicy == OverflowPolicy.DROP || Thread.currentThread() == worker) {
+            return false;
+        }
+        try {
+            while (!closed.get() && worker.isAlive()) {
+                if (queue.offer(event, 50, TimeUnit.MILLISECONDS)) {
+                    return true;
+                }
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        return false;
     }
 
     public boolean isEnabled(LogLevel level) {
@@ -172,64 +175,60 @@ public final class AsyncLogPipeline implements LogPipeline {
     }
 
     /**
-     * Waits until every queued event has been dispatched, then flushes
-     * handlers. No-op after {@link #close()}.
+     * Waits (up to 5 seconds) until every event queued before this call has
+     * been dispatched and handlers have been flushed. No-op after
+     * {@link #close()}.
      */
     public void flush() {
-        if (closed.get()) {
+        if (Thread.currentThread() == worker) {
+            flushHandlers();
             return;
         }
 
-        awaitDrain(5_000);
-
-        for (LogHandler handler : handlers) {
-            try {
-                handler.flush();
-            } catch (RuntimeException ex) {
-                System.err.println(
-                        "[MyLogger] handler " + handler.getClass().getName()
-                                + " failed to flush: " + ex);
+        activeCallers.incrementAndGet();
+        try {
+            if (closed.get()) {
+                return;
             }
+            CountDownLatch done = new CountDownLatch(1);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            if (!queue.offer(done, 5, TimeUnit.SECONDS)
+                    || !done.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+                System.err.println("[MyLogger] flush timed out");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } finally {
+            activeCallers.decrementAndGet();
         }
     }
 
     /**
-     * Stops accepting events, drains the queue, closes registered handlers,
-     * and joins the worker thread. Idempotent.
+     * Stops accepting events. The worker drains the queue and then closes the
+     * handlers. Waits up to 10 seconds for that, even if the caller is
+     * interrupted; after that the worker carries on in the background (it is a
+     * daemon thread, so JVM exit can still cut it off). Idempotent.
      */
     public void close() {
-        if (!closed.compareAndSet(false, true)) {
+        if (!closed.compareAndSet(false, true) || Thread.currentThread() == worker) {
             return;
         }
 
-        // Signal the worker to finish after draining.
-        try {
-            queue.put(POISON);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            worker.interrupt();
-        }
-
-        try {
-            worker.join(10_000);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        }
-
-        List<LogHandler> toClose;
-        synchronized (this) {
-            toClose = new ArrayList<>(handlers);
-            handlers.clear();
-        }
-
-        for (LogHandler handler : toClose) {
+        boolean interrupted = false;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        long remaining;
+        while (worker.isAlive() && (remaining = deadline - System.nanoTime()) > 0) {
             try {
-                handler.close();
-            } catch (RuntimeException ex) {
-                System.err.println(
-                        "[MyLogger] handler " + handler.getClass().getName()
-                                + " failed to close: " + ex);
+                TimeUnit.NANOSECONDS.timedJoin(worker, remaining);
+            } catch (InterruptedException ex) {
+                interrupted = true;
             }
+        }
+        if (worker.isAlive()) {
+            System.err.println("[MyLogger] close timed out; still draining");
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -238,49 +237,61 @@ public final class AsyncLogPipeline implements LogPipeline {
     }
 
     private void runWorker() {
-        try {
-            while (true) {
-                LogEvent event = queue.take();
-                if (event == POISON) {
-                    // Drain any residual non-poison events (should be empty).
-                    LogEvent residual;
-                    while ((residual = queue.poll()) != null) {
-                        if (residual != POISON) {
-                            dispatch(residual);
-                        }
-                    }
-                    return;
+        // Order matters: closed, then active callers, then the queue.
+        while (!(closed.get() && activeCallers.get() == 0 && queue.isEmpty())) {
+            try {
+                Object item = queue.poll(50, TimeUnit.MILLISECONDS);
+                if (item instanceof LogEvent event) {
+                    dispatch(event);
+                } else if (item instanceof CountDownLatch done) {
+                    flushHandlers();
+                    done.countDown();
                 }
-                dispatch(event);
+            } catch (InterruptedException ignored) {
+                // A handler may leave the interrupt flag set; keep running.
             }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
         }
+        closeHandlers();
     }
 
     private void dispatch(LogEvent event) {
         for (LogHandler handler : handlers) {
             try {
                 handler.publish(event);
-            } catch (RuntimeException ex) {
-                System.err.println(
-                        "[MyLogger] handler " + handler.getClass().getName()
-                                + " failed to publish event at level " + event.level()
-                                + ": " + ex);
+            } catch (Throwable ex) { // an Error must not kill the worker
+                report(handler, "publish", ex);
             }
         }
     }
 
-    private void awaitDrain(long timeoutMillis) {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
-        while (!queue.isEmpty() && System.nanoTime() < deadline) {
+    private void flushHandlers() {
+        for (LogHandler handler : handlers) {
             try {
-                Thread.sleep(5);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return;
+                handler.flush();
+            } catch (Throwable ex) {
+                report(handler, "flush", ex);
             }
         }
+    }
+
+    private void closeHandlers() {
+        List<LogHandler> toClose;
+        synchronized (this) {
+            toClose = new ArrayList<>(handlers);
+            handlers.clear();
+        }
+        for (LogHandler handler : toClose) {
+            try {
+                handler.close();
+            } catch (Throwable ex) {
+                report(handler, "close", ex);
+            }
+        }
+    }
+
+    private static void report(LogHandler handler, String action, Throwable ex) {
+        System.err.println("[MyLogger] handler " + handler.getClass().getName()
+                + " failed to " + action + ": " + ex);
     }
 
     private void ensureOpen() {
